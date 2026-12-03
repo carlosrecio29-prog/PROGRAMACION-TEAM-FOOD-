@@ -730,12 +730,13 @@ def get_progress(year: int, month: int) -> dict[str, Any]:
               ELSE 5
             END
         """), {"begin": begin, "end": end}).mappings()]
-        closed_snapshot = conn.execute(text("""
+        closed_record = conn.execute(text("""
             SELECT resumen FROM programacion.cierre_mensual_v2
             WHERE periodo=:period AND estado='CERRADO'
-        """), {"period": begin}).scalar()
+        """), {"period": begin}).mappings().first()
 
-    is_closed_month = closed_snapshot is not None
+    is_closed_month = closed_record is not None
+    closed_snapshot = closed_record.get("resumen") if closed_record else None
     frozen_specialties = (
         closed_snapshot.get("monthly_progress_by_specialty")
         if isinstance(closed_snapshot,dict) else None
