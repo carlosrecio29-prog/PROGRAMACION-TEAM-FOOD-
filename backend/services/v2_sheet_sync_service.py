@@ -704,6 +704,12 @@ def sync_month(*, year: int, month: int, trigger: str,
             raise SheetSyncError("La fotografía recibida está vacía o excede el límite seguro.")
         states, warnings, scan = _parse_rows(snapshot, period)
         historical = _validate_historical_source(historical_states or [], period)
+        if not states:
+            raise SheetSyncError(
+                "BASE DE DATOS no contiene órdenes válidas del período "
+                f"{period:%Y-%m}. No se sobrescribirán los estados ni el "
+                "seguimiento de la semana abierta."
+            )
         if len(states) > 10000:
             raise SheetSyncError("La cantidad de OT supera el límite seguro por mes.")
     except SheetSyncError as exc:
@@ -724,6 +730,21 @@ def sync_month(*, year: int, month: int, trigger: str,
             """), {"period": period}).scalar()
             if month_close and str(month_close).upper() != "ABIERTO":
                 raise SheetSyncError("El mes ya está cerrado; no se sincronizarán ni modificarán sus datos.")
+            if period < today.replace(day=1):
+                # November is still editable only through its GUARDADA weeks.
+                # Abort BEFORE persisting a run if the sheet's requested month
+                # has disappeared or become an unexpectedly small fragment.
+                prior_total = conn.execute(text("""
+                  SELECT COUNT(*) FROM programacion.google_sheet_ot_estado_v2
+                  WHERE periodo=:period
+                """), {"period": period}).scalar_one()
+                if prior_total >= 50 and len(states) < int(prior_total * 0.8):
+                    raise SheetSyncError(
+                        "Google Sheets devolvió demasiadas OT menos para "
+                        f"{period:%Y-%m}: {len(states)} frente a "
+                        f"{prior_total} previamente registradas. No se "
+                        "actualizaron datos ni semanas."
+                    )
             run_id = conn.execute(text("""
               INSERT INTO programacion.google_sheet_sync_run_v2(periodo,origen,estado)
               VALUES (:period,:origin,'COMPLETADA') RETURNING id
