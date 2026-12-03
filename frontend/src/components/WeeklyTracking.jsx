@@ -459,7 +459,12 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
               : "Sin sincronizaciones registradas para este mes."}
           </small>
           {accessRole === "admin" && sheetSync?.configurado && !sheetSync?.agente_activo && (
-            <p className="v2-warning">El agente de Google aún no está conectado. Copia Code.gs actualizado y ejecuta cekActivarSincronizacion una vez desde el editor de Apps Script.</p>
+            <p className="v2-warning">
+              {sheetSync?.agente_ultimo_contacto
+                ? `El agente de Google ya se conectó anteriormente, pero lleva más de 20 minutos sin enviar señales. Último contacto: ${when(sheetSync.agente_ultimo_contacto)}. Revisa Apps Script → Ejecuciones y Activadores. Si falta o falla el activador de cinco minutos, ejecuta cekActivarSincronizacion una vez desde el editor.`
+                : "Todavía no hay un contacto registrado del agente de Google. En Apps Script ejecuta cekActivarSincronizacion una sola vez y revisa Ejecuciones."}
+              {" "}Las sincronizaciones anteriores permanecen guardadas.
+            </p>
           )}
           {accessRole === "admin" && !sheetSync?.configurado && (
             <p className="v2-warning">Falta SHEET_SYNC_SECRET en Vercel Production. Usa la misma clave privada configurada en Propiedades del script.</p>
