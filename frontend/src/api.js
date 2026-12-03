@@ -383,7 +383,7 @@ export async function downloadAdvanceStopsExcel(file, year, month) {
 }
 
 export async function getV2MonthlyClose(year = 2026, month = 10) {
-  return check(await fetch(`/api/v2/monthly-close?${new URLSearchParams({ year, month })}`));
+  return check(await fetch(`/api/v2/monthly-close?${new URLSearchParams({ year, month })}`, {cache: "no-store"}));
 }
 
 export async function closeV2Month(year, month, closedBy = "Aplicación") {
