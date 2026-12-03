@@ -200,7 +200,18 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
       setMessage("");
       const result = await checkSheetSyncConnection(year, month);
       setSheetProbe(result);
-      setMessage(`Agente Google conectado. BASE DE DATOS: ${number(result.filas)} filas, ${number(result.ots_unicas_validas)} OT únicas y ${number(result.conflictos)} conflictos. Comprobación sin modificar órdenes.`);
+      // If the selected week is from a past month, the singleton Apps Script
+      // agent may report its December preflight. Don't label December's row
+      // count as November's; the actual target month is validated on push.
+      if (result.periodo_agente && result.periodo_agente !== result.periodo) {
+        setMessage(
+          `Agente Google conectado (comprobación general de ${result.periodo_agente}). ` +
+          `El mes ${result.periodo} se verificará al sincronizar antes de cambiar ` +
+          "órdenes o seguimientos. Los cierres anteriores permanecen protegidos."
+        );
+      } else {
+        setMessage(`Agente Google conectado. BASE DE DATOS: ${number(result.filas)} filas, ${number(result.ots_unicas_validas)} OT únicas y ${number(result.conflictos)} conflictos. Comprobación sin modificar órdenes.`);
+      }
     } catch (cause) {
       setSheetProbe({ok: false});
       setError(cause.message || "El agente de Google Apps Script no se ha conectado.");
