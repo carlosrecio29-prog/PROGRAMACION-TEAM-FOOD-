@@ -202,8 +202,20 @@ function cekAtenderSolicitudes() {
     const response = cekApi_('/api/v2/sheet-sync/pending', 'get');
     const pending = response.requests || [];
     pending.forEach(function(item) {
-      const today = cekTiempo_();
-      if (item.year !== today.year || item.month !== today.month) return;
+      // The server has already checked that this exact month contains an
+      // operational GUARDADA week and no formal monthly closure. Never drop
+      // a legitimate November request just because the clock says December.
+      if (!Number.isInteger(item.year) || !Number.isInteger(item.month) ||
+          !Number.isInteger(item.id)) {
+        throw new Error('La API devolvió una solicitud sin año, mes o ID válido.');
+      }
+      const now = cekTiempo_();
+      if (item.year > now.year || (item.year === now.year && item.month > now.month) ||
+          item.year < 2026 || (item.year === 2026 && item.month < 11)) {
+        throw new Error('Solicitud de sincronización fuera del período permitido.');
+      }
+      console.log('Procesando solicitud #' + item.id +
+                  ' para período ' + item.year + '-' + String(item.month).padStart(2, '0'));
       cekEnviarMes_(item.year, item.month, item.id);
     });
     if (!pending.length) console.log('CEK Global MTTO conectado; ninguna solicitud pendiente.');
