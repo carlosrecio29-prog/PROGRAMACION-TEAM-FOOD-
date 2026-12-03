@@ -345,10 +345,11 @@ def record_agent_heartbeat(year: int, month: int, stats: dict[str, Any]) -> dict
 
 
 def eligible_historical_backlog_targets() -> dict[str, Any]:
-    """Read-only OT list for the Apps Script historical lookup.
+    """Read-only historical OT candidates for any saved open operational week.
 
-    Only older OT assigned to an *open* programming week in the current month
-    are eligible; never send or reopen officially closed programming weeks.
+    A week beginning in November can still need its October backlog evidence
+    when Apps Script is already running in December. Only GUARDADA weeks
+    are eligible; past formal weekly/monthly closures remain immutable.
     """
     period = _period_today()
     today = datetime.now(ZoneInfo("America/Bogota")).date()
@@ -362,16 +363,19 @@ def eligible_historical_backlog_targets() -> dict[str, Any]:
           JOIN programacion.orden_mantenimiento o ON o.id=pi.orden_mantenimiento_id
           JOIN programacion.activo a ON a.id=o.activo_id
           LEFT JOIN programacion.plan_trabajo p ON p.id=o.plan_trabajo_id
-          WHERE ps.semana_inicio>=:period
-            AND ps.semana_inicio<(:period + INTERVAL '1 month')
+          WHERE ps.semana_inicio>=DATE '2026-11-01'
             AND ps.semana_inicio<=:today
-            AND ps.semana_fin>=(:today - INTERVAL '7 days')
-            AND ps.estado <> 'CERRADA'
-            AND o.periodo<:period
+            AND ps.estado='GUARDADA'
+            AND o.periodo < date_trunc('month',ps.semana_inicio)::date
             AND COALESCE(p.es_operacion,false)=false
+            AND NOT EXISTS (
+              SELECT 1 FROM programacion.cierre_mensual_v2 cm
+              WHERE cm.periodo=date_trunc('month',ps.semana_inicio)::date
+                AND cm.estado <> 'ABIERTO'
+            )
           ORDER BY numero_ot
           LIMIT 2001
-        """), {"period":period,"today":today}).mappings()]
+        """), {"today":today}).mappings()]
     if len(targets) > 2000:
         raise SheetSyncError("Existen más de 2000 órdenes de backlog para validar. Requiere una revisión del alcance.")
     return {"ok":True,"periodo":str(period),"targets":targets}
