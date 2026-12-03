@@ -23,7 +23,7 @@ const hh = (value) => number(value).toLocaleString("es-CO", { minimumFractionDig
 const pct = (value) => number(value).toLocaleString("es-CO", { maximumFractionDigits: 1 }) + "%";
 const dateLabel = (value) => value ? String(value).split("-").reverse().join("/") : "—";
 
-export default function MonthlyClose({ year, month }) {
+export default function MonthlyClose({ year, month, accessRole = "viewer" }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [closing, setClosing] = useState(false);
@@ -110,7 +110,7 @@ export default function MonthlyClose({ year, month }) {
   );
 
   async function handleRefreshSource() {
-    if (refreshingSource || data?.is_closed) return;
+    if (refreshingSource || data?.is_closed || accessRole !== "admin") return;
     try {
       setRefreshingSource(true);
       setError("");
@@ -245,7 +245,7 @@ export default function MonthlyClose({ year, month }) {
               asignadas al mes. Conserva el universo original para comparar,
               todas las OT finalizadas y las programaciones semanales.
               Las OT pendientes que desaparecieron de la última fotografía
-              dejan de sumar al denominador vigente, sin borrarse del historial.
+              dejan de sumar al denominador vigente, sin borrarse del historial. Su ausencia no confirma que hayan sido trasladadas a otro mes.
             </p>
             <small>
               {latestSourceAt
@@ -257,7 +257,7 @@ export default function MonthlyClose({ year, month }) {
             type="button"
             className="v2-primary"
             onClick={handleRefreshSource}
-            disabled={closed || closing || refreshingSource}
+            disabled={closed || closing || refreshingSource || accessRole !== "admin"}
           >
             {closed
               ? "Cartera congelada por cierre"
@@ -282,7 +282,7 @@ export default function MonthlyClose({ year, month }) {
           </div>
           <div className="monthly-close-progress-badge">
             <strong>{pct(progressPct)}</strong>
-            <span>cumplimiento OT</span>
+            <span>cumplimiento OT programadas</span>
           </div>
         </div>
 
