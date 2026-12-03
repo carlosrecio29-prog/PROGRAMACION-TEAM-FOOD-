@@ -297,6 +297,7 @@ def probe_sheet_source(year: int, month: int) -> dict[str, Any]:
     preview = agent.get("preflight_resumen") or {}
     return {
         "ok": True, "periodo": str(period), "hoja": "BASE DE DATOS",
+        "periodo_agente": str(agent.get("preflight_periodo") or period),
         "filas": int(preview.get("filas", 0)),
         "ots_unicas_validas": int(preview.get("unicas", 0)),
         "filas_repetidas": int(preview.get("repetidas", 0)),
