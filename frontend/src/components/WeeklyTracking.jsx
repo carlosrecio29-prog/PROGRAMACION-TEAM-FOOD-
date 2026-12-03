@@ -200,7 +200,18 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
       setMessage("");
       const result = await checkSheetSyncConnection(year, month);
       setSheetProbe(result);
-      setMessage(`Agente Google conectado. BASE DE DATOS: ${number(result.filas)} filas, ${number(result.ots_unicas_validas)} OT únicas y ${number(result.conflictos)} conflictos. Comprobación sin modificar órdenes.`);
+      // If the selected week is from a past month, the singleton Apps Script
+      // agent may report its December preflight. Don't label December's row
+      // count as November's; the actual target month is validated on push.
+      if (result.periodo_agente && result.periodo_agente !== result.periodo) {
+        setMessage(
+          `Agente Google conectado (comprobación general de ${result.periodo_agente}). ` +
+          `El mes ${result.periodo} se verificará al sincronizar antes de cambiar ` +
+          "órdenes o seguimientos. Los cierres anteriores permanecen protegidos."
+        );
+      } else {
+        setMessage(`Agente Google conectado. BASE DE DATOS: ${number(result.filas)} filas, ${number(result.ots_unicas_validas)} OT únicas y ${number(result.conflictos)} conflictos. Comprobación sin modificar órdenes.`);
+      }
     } catch (cause) {
       setSheetProbe({ok: false});
       setError(cause.message || "El agente de Google Apps Script no se ha conectado.");
@@ -435,6 +446,13 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
           <span className="v2-kicker">SINCRONIZACIÓN DIARIA · SOLO LECTURA</span>
           <h3>Google Apps Script · BASE DE DATOS</h3>
           <p>Google Apps Script envía las órdenes a CEK Global MTTO: una actualización diaria alrededor de las 6:00 a. m. (Colombia) y revisión de solicitudes manuales cada 5 minutos. No se requiere que Vercel acceda a Google.</p>
+          {programming?.programming?.estado === "GUARDADA" && (
+            <p className="v2-success">
+              Semana sin cierre formal: puedes solicitar nuevas sincronizaciones
+              aunque hayan pasado las fechas del corte o haya cambiado el mes.
+              Al confirmar el cierre, la programación y su historial quedan protegidos.
+            </p>
+          )}
           <small>
             {sheetSync?.ultima
               ? `Último intento: ${when(sheetSync.ultima.terminado_en)} · ${sheetSync.ultima.estado} · ${number(sheetSync.ultima.ots_validas)} OT revisadas · ${number(sheetSync.ultima.estados_cambiados)} cambios · ${number(sheetSync.ultima.conflictos)} conflictos`
