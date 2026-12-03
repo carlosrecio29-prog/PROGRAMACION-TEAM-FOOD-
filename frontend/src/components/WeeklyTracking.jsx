@@ -435,6 +435,13 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
           <span className="v2-kicker">SINCRONIZACIÓN DIARIA · SOLO LECTURA</span>
           <h3>Google Apps Script · BASE DE DATOS</h3>
           <p>Google Apps Script envía las órdenes a CEK Global MTTO: una actualización diaria alrededor de las 6:00 a. m. (Colombia) y revisión de solicitudes manuales cada 5 minutos. No se requiere que Vercel acceda a Google.</p>
+          {programming?.programming?.estado === "GUARDADA" && (
+            <p className="v2-success">
+              Semana sin cierre formal: puedes solicitar nuevas sincronizaciones
+              aunque hayan pasado las fechas del corte o haya cambiado el mes.
+              Al confirmar el cierre, la programación y su historial quedan protegidos.
+            </p>
+          )}
           <small>
             {sheetSync?.ultima
               ? `Último intento: ${when(sheetSync.ultima.terminado_en)} · ${sheetSync.ultima.estado} · ${number(sheetSync.ultima.ots_validas)} OT revisadas · ${number(sheetSync.ultima.estados_cambiados)} cambios · ${number(sheetSync.ultima.conflictos)} conflictos`
