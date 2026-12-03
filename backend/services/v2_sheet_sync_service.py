@@ -223,29 +223,63 @@ def _period_today() -> date:
     return datetime.now(ZoneInfo("America/Bogota")).date().replace(day=1)
 
 
+def _past_period_still_open(period: date) -> bool:
+    """Past months remain sync-eligible ONLY while a saved week is open.
+
+    The saved week's start defines its operational month (e.g. Nov 26-Dec 2
+    belongs to November), not the calendar month of its Wednesday cutoff.
+    Monthly and previously confirmed weekly closures are never reopened.
+    """
+    with get_engine().connect() as conn:
+        return bool(conn.execute(text("""
+          SELECT
+            EXISTS (
+              SELECT 1 FROM programacion.programacion_semanal_v2 ps
+              WHERE ps.semana_inicio >= :period
+                AND ps.semana_inicio < (:period + INTERVAL '1 month')
+                AND ps.estado='GUARDADA'
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM programacion.cierre_mensual_v2 cm
+              WHERE cm.periodo=:period AND cm.estado <> 'ABIERTO'
+            )
+        """), {"period": period}).scalar())
+
+
 def _validate_active_period(year: int, month: int) -> date:
     if not (2026 <= year <= 2100 and 1 <= month <= 12):
         raise SheetSyncError("El período solicitado no es válido.")
     period = date(year, month, 1)
-    if period != _period_today() or period < date(2026, 11, 1):
-        raise SheetSyncError("Solo es posible actualizar el mes actual a partir de noviembre de 2026.")
+    current = _period_today()
+    if period < date(2026, 11, 1) or period > current:
+        raise SheetSyncError("Solo se pueden sincronizar períodos desde noviembre de 2026, sin meses futuros.")
+    if period < current and not _past_period_still_open(period):
+        raise SheetSyncError(
+            "El mes anterior solo puede actualizarse mientras conserve una "
+            "semana GUARDADA y el mes no tenga cierre formal."
+        )
     return period
 
 
 def _agent_state(conn, period: date) -> dict[str, Any]:
+    # Apps Script is a single live agent. Its most recent heartbeat usually
+    # belongs to the *current* month even if an earlier GUARDADA week needs
+    # a late manual refresh. Verification here confirms agent connectivity;
+    # sync_month() still validates the requested month's actual source rows.
+    current = _period_today()
     row = conn.execute(text("""
       SELECT ultimo_contacto, ultimo_preflight, preflight_periodo, preflight_resumen,
              (ultimo_contacto > now()-interval '20 minutes') AS agente_activo,
-             (preflight_periodo=:period AND
+             (preflight_periodo IN (:period,:current_period) AND
               ultimo_preflight > now()-interval '36 hours' AND
               COALESCE((preflight_resumen->>'unicas')::int,0)>0) AS fuente_verificada
       FROM programacion.google_sheet_sync_agent_v2 WHERE id=1
-    """), {"period": period}).mappings().first()
+    """), {"period": period, "current_period": current}).mappings().first()
     return dict(row) if row else {"agente_activo": False, "fuente_verificada": False}
 
 
 def probe_sheet_source(year: int, month: int) -> dict[str, Any]:
-    """Sólo consulta el latido del agente; jamás solicita a Google ni modifica Supabase."""
+    """Comprueba conexión del agente, sin modificar Supabase ni cierres."""
     period = _validate_active_period(year, month)
     with get_engine().connect() as conn:
         agent = _agent_state(conn, period)
@@ -270,7 +304,12 @@ def probe_sheet_source(year: int, month: int) -> dict[str, Any]:
         "operaciones": int(preview.get("operaciones", 0)),
         "por_especialidad": preview.get("porEspecialidad") or {},
         "agente_conectado": True,
-        "mensaje": "Agente y fuente conectados; no se modificaron órdenes ni cierres.",
+        "mensaje": (
+            "Agente conectado. La verificación pertenece a la fuente general; "
+            "el período seleccionado se verificará al sincronizar."
+            if period < _period_today()
+            else "Agente y fuente conectados; no se modificaron órdenes ni cierres."
+        ),
     }
 
 
@@ -339,15 +378,36 @@ def eligible_historical_backlog_targets() -> dict[str, Any]:
 
 
 def pending_sheet_sync_requests() -> dict[str, Any]:
-    period = _period_today()
+    # A request for a past month must reach the Apps Script agent even after
+    # midnight on the 1st. Only pending periods with an open saved week pass.
+    current = _period_today()
     with get_engine().connect() as conn:
         requests = [
-            {"id":int(row["id"]),"year":period.year,"month":period.month}
+            {"id": int(row["id"]),
+             "year": row["periodo"].year, "month": row["periodo"].month}
             for row in conn.execute(text("""
-              SELECT id FROM programacion.google_sheet_sync_request_v2
-              WHERE periodo=:period AND estado='PENDIENTE'
-              ORDER BY solicitado_en ASC LIMIT 3
-            """), {"period":period}).mappings()
+              SELECT sr.id,sr.periodo
+              FROM programacion.google_sheet_sync_request_v2 sr
+              WHERE sr.estado='PENDIENTE'
+                AND sr.periodo>=DATE '2026-11-01'
+                AND sr.periodo<=:current
+                AND (
+                  sr.periodo=:current
+                  OR (
+                    EXISTS (
+                      SELECT 1 FROM programacion.programacion_semanal_v2 ps
+                      WHERE ps.semana_inicio>=sr.periodo
+                        AND ps.semana_inicio<(sr.periodo+INTERVAL '1 month')
+                        AND ps.estado='GUARDADA'
+                    )
+                    AND NOT EXISTS (
+                      SELECT 1 FROM programacion.cierre_mensual_v2 cm
+                      WHERE cm.periodo=sr.periodo AND cm.estado <> 'ABIERTO'
+                    )
+                  )
+                )
+              ORDER BY sr.solicitado_en ASC,sr.id ASC LIMIT 3
+            """), {"current": current}).mappings()
         ]
     return {"ok":True,"requests":requests}
 
@@ -506,12 +566,11 @@ def _week_snapshots(conn, period: date, today: date, states: dict[str, dict[str,
       SELECT id FROM programacion.programacion_semanal_v2
       WHERE semana_inicio >= :period
         AND semana_inicio < (:period + INTERVAL '1 month')
-        -- Actualizar la semana actual Y las recién terminadas que sigan abiertas:
-        -- los estados en BASE DE DATOS pueden cambiar después del último día.
-        -- Limitar a siete días posteriores evita reescribir semanas históricas.
+        -- The saved operational week remains writable regardless of how many
+        -- calendar days have elapsed, until the formal CERRADA transition.
+        -- The selected month is already constrained by :period.
         AND semana_inicio <= :today
-        AND semana_fin >= (:today - INTERVAL '7 days')
-        AND estado <> 'CERRADA'
+        AND estado = 'GUARDADA'
     """), {"period": period, "today": today}).scalars().all()
     saved = 0
     for week_id in weeks:
@@ -633,6 +692,11 @@ def sync_month(*, year: int, month: int, trigger: str,
         raise SheetSyncError("No se puede sincronizar un mes futuro.")
     if period < date(2026, 11, 1):
         raise SheetSyncError("Los meses anteriores a noviembre de 2026 están protegidos.")
+    if period < today.replace(day=1) and not _past_period_still_open(period):
+        raise SheetSyncError(
+            "No se puede sincronizar un mes anterior sin semanas GUARDADA. "
+            "Los cierres formales permanecen protegidos."
+        )
     engine = get_engine()
     try:
         snapshot = values if values is not None else _read_sheet_apps_script(year, month)
