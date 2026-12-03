@@ -285,10 +285,18 @@ def probe_sheet_source(year: int, month: int) -> dict[str, Any]:
     with get_engine().connect() as conn:
         agent = _agent_state(conn, period)
     if not agent.get("agente_activo"):
+        if agent.get("ultimo_contacto"):
+            raise SheetSyncError(
+                "Google Apps Script se conectó anteriormente, pero no ha enviado "
+                "señales en los últimos 20 minutos. Revisa Ejecuciones y "
+                "Activadores del proyecto Apps Script; si el activador de cinco "
+                "minutos falta o falla, ejecuta cekActivarSincronizacion una vez. "
+                "Las sincronizaciones anteriores siguen guardadas."
+            )
         raise SheetSyncError(
-            "Google Apps Script aún no se ha conectado con CEK Global MTTO. "
-            "Copia la última versión de Code.gs y ejecuta cekActivarSincronizacion "
-            "una sola vez desde su editor."
+            "Google Apps Script todavía no ha registrado su primer contacto. "
+            "Ejecuta cekActivarSincronizacion desde el editor de Apps Script "
+            "y revisa Ejecuciones."
         )
     if not agent.get("fuente_verificada"):
         raise SheetSyncError(
