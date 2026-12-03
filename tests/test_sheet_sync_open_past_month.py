@@ -151,3 +151,12 @@ def test_tracking_panel_explains_open_week_late_updates():
     source = (root / "frontend/src/components/WeeklyTracking.jsx").read_text(encoding="utf-8")
     assert 'programming?.programming?.estado === "GUARDADA"' in source
     assert "aunque hayan pasado las fechas del corte" in source
+
+
+def test_probe_does_not_label_december_rows_as_november_rows():
+    root = Path(__file__).resolve().parents[1]
+    backend = (root / "backend/services/v2_sheet_sync_service.py").read_text(encoding="utf-8")
+    frontend = (root / "frontend/src/components/WeeklyTracking.jsx").read_text(encoding="utf-8")
+    assert '"periodo_agente": str(agent.get("preflight_periodo") or period)' in backend
+    assert "result.periodo_agente !== result.periodo" in frontend
+    assert "se verificará al sincronizar" in frontend
