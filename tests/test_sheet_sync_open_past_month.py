@@ -132,3 +132,22 @@ def test_push_older_month_requires_manual_request_and_safe_data_volume():
     assert 'ensure_pending_sheet_request(body.request_id,period)' in api
     assert 'if not states:' in service_source
     assert 'len(states) < int(prior_total * 0.8)' in service_source
+
+
+def test_historical_backlog_query_keeps_last_month_open_weeks():
+    root = Path(__file__).resolve().parents[1]
+    source = (root / "backend/services/v2_sheet_sync_service.py").read_text(encoding="utf-8")
+    start = source.index("def eligible_historical_backlog_targets(")
+    end = source.index("\ndef pending_sheet_sync_requests(", start)
+    code = source[start:end]
+    assert "ps.semana_inicio>=DATE '2026-11-01'" in code
+    assert "ps.estado='GUARDADA'" in code
+    assert "ps.semana_fin>=(:today - INTERVAL '7 days')" not in code
+    assert "date_trunc('month',ps.semana_inicio)::date" in code
+
+
+def test_tracking_panel_explains_open_week_late_updates():
+    root = Path(__file__).resolve().parents[1]
+    source = (root / "frontend/src/components/WeeklyTracking.jsx").read_text(encoding="utf-8")
+    assert 'programming?.programming?.estado === "GUARDADA"' in source
+    assert "aunque hayan pasado las fechas del corte" in source
