@@ -123,6 +123,9 @@ def close_month(year: int, month: int, closed_by: str | None = None) -> dict[str
     snapshot = {
         "monthly": monthly,
         "weekly_totals": totals,
+        # Freeze the source-reconciled OT denominator and the unmodified
+        # finalized counts per specialty at the moment of formal close.
+        "monthly_progress_by_specialty": progress.get("monthly_progress_by_specialty") or [],
         "unresolved_count": len(progress.get("unresolved") or []),
         "closed_at": date.today().isoformat(),
     }
