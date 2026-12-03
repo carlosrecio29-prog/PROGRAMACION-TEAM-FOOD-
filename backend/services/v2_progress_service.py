@@ -22,6 +22,15 @@ def _pct(a: float, b: float) -> float:
     return round(100 * a / b, 1) if b else 0.0
 
 
+def _current_portfolio_total(*, original: int, finalized: int, withdrawn: int,
+                              has_verified_source: bool, month: date,
+                              officially_closed: bool) -> int:
+    """Never drop finalized OT or mutate the historical planned universe."""
+    if month < date(2026,11,1) or officially_closed or not has_verified_source:
+        return original
+    return max(finalized, original - max(withdrawn,0))
+
+
 def aggregate_progress(headers: list[dict[str, Any]], items: list[dict[str, Any]],
                        pmp_count: int, month_period: date | None = None,
                        tracking: dict[int, dict[str, Any]] | None = None) -> dict[str, Any]:
@@ -743,7 +752,11 @@ def get_progress(year: int, month: int) -> dict[str, Any]:
         # A source snapshot can only exclude unfinished OT that disappeared
         # from the most recent verified month. All finalized OT remain counted.
         eligible = begin >= date(2026,11,1) and bool(source_sync_id) and not is_closed_month
-        effective_total = max(completed_ot,total_ot-retired) if eligible else total_ot
+        effective_total = _current_portfolio_total(
+            original=total_ot, finalized=completed_ot, withdrawn=retired,
+            has_verified_source=bool(source_sync_id), month=begin,
+            officially_closed=is_closed_month,
+        )
         scheduled_unique = int(row["scheduled_unique"] or 0)
         scheduled_assignments = int(row["scheduled_assignments"] or 0)
         scheduled_completed = int(row["scheduled_completed"] or 0)
