@@ -22,6 +22,15 @@ def _pct(a: float, b: float) -> float:
     return round(100 * a / b, 1) if b else 0.0
 
 
+def _current_portfolio_total(*, original: int, finalized: int, withdrawn: int,
+                              has_verified_source: bool, month: date,
+                              officially_closed: bool) -> int:
+    """Never drop finalized OT or mutate the historical planned universe."""
+    if month < date(2026,11,1) or officially_closed or not has_verified_source:
+        return original
+    return max(finalized, original - max(withdrawn,0))
+
+
 def aggregate_progress(headers: list[dict[str, Any]], items: list[dict[str, Any]],
                        pmp_count: int, month_period: date | None = None,
                        tracking: dict[int, dict[str, Any]] | None = None) -> dict[str, Any]:
@@ -636,6 +645,40 @@ def get_progress(year: int, month: int) -> dict[str, Any]:
               WHERE orden_mantenimiento_id IS NOT NULL
               ORDER BY especialidad,orden_mantenimiento_id,prioridad
             ),
+            last_month_source AS (
+              SELECT id,terminado_en
+              FROM programacion.google_sheet_sync_run_v2
+              WHERE periodo=:begin AND estado='COMPLETADA'
+              ORDER BY terminado_en DESC,id DESC LIMIT 1
+            ),
+            no_longer_in_month AS (
+              -- An unfinished OT that was observed in an earlier complete
+              -- Google Sheets sync but is missing from the latest complete
+              -- source snapshot no longer belongs in the current denominator.
+              -- Never discard a finalized OT, nor rewrite programmed weeks.
+              SELECT b.especialidad,
+                count(*) FILTER (
+                  WHERE gs.numero_ot IS NOT NULL
+                    AND gs.estado='PENDIENTE' AND gs.es_operacion=false
+                    AND gs.ultima_sincronizacion_id IS DISTINCT FROM sr.id
+                    AND c.orden_mantenimiento_id IS NULL
+                )::int AS retired_pending,
+                round(COALESCE(sum(b.hh) FILTER (
+                  WHERE gs.numero_ot IS NOT NULL
+                    AND gs.estado='PENDIENTE' AND gs.es_operacion=false
+                    AND gs.ultima_sincronizacion_id IS DISTINCT FROM sr.id
+                    AND c.orden_mantenimiento_id IS NULL
+                ),0),2) AS retired_pending_hh
+              FROM base_universe b
+              CROSS JOIN last_month_source sr
+              JOIN programacion.orden_mantenimiento o ON o.id=b.orden_mantenimiento_id
+              LEFT JOIN programacion.google_sheet_ot_estado_v2 gs
+                ON gs.periodo=:begin AND gs.numero_ot=upper(btrim(o.numero_ot))
+              LEFT JOIN completed_unique c
+                ON c.orden_mantenimiento_id=b.orden_mantenimiento_id
+               AND c.especialidad=b.especialidad
+              GROUP BY b.especialidad
+            ),
             base_summary AS (
               SELECT
                 especialidad,
@@ -669,11 +712,16 @@ def get_progress(year: int, month: int) -> dict[str, Any]:
               COALESCE(cs.unplanned_completed,0)::int AS unplanned_completed,
               COALESCE(cs.source_completed,0)::int AS source_completed,
               COALESCE(ss.scheduled_unique,0)::int AS scheduled_unique,
-              COALESCE(ss.scheduled_assignments,0)::int AS scheduled_assignments
+              COALESCE(ss.scheduled_assignments,0)::int AS scheduled_assignments,
+              COALESCE(nlm.retired_pending,0)::int AS retired_pending,
+              COALESCE(nlm.retired_pending_hh,0)::numeric AS retired_pending_hh,
+              lms.id AS source_sync_id,lms.terminado_en AS source_sync_at
             FROM specs s
             LEFT JOIN base_summary bs ON bs.especialidad=s.code
             LEFT JOIN completed_summary cs ON cs.especialidad=s.code
             LEFT JOIN scheduled_summary ss ON ss.especialidad=s.code
+            LEFT JOIN no_longer_in_month nlm ON nlm.especialidad=s.code
+            LEFT JOIN last_month_source lms ON true
             ORDER BY CASE s.code
               WHEN 'MEC' THEN 1
               WHEN 'ELE' THEN 2
@@ -682,24 +730,51 @@ def get_progress(year: int, month: int) -> dict[str, Any]:
               ELSE 5
             END
         """), {"begin": begin, "end": end}).mappings()]
+        closed_record = conn.execute(text("""
+            SELECT resumen FROM programacion.cierre_mensual_v2
+            WHERE periodo=:period AND estado='CERRADO'
+        """), {"period": begin}).mappings().first()
 
+    is_closed_month = closed_record is not None
+    closed_snapshot = closed_record.get("resumen") if closed_record else None
+    frozen_specialties = (
+        closed_snapshot.get("monthly_progress_by_specialty")
+        if isinstance(closed_snapshot,dict) else None
+    )
     monthly_progress_by_specialty = []
     for row in monthly_specialty_rows:
         total_ot = int(row["total_ot"] or 0)
         total_hh = round(float(row["total_hh"] or 0), 2)
         completed_ot = int(row["completed_ot"] or 0)
         completed_hh = round(float(row["completed_hh"] or 0), 2)
+        retired = int(row.get("retired_pending") or 0)
+        source_sync_id = row.get("source_sync_id")
+        # The original portfolio is always retained for management comparison.
+        # A source snapshot can only exclude unfinished OT that disappeared
+        # from the most recent verified month. All finalized OT remain counted.
+        eligible = begin >= date(2026,11,1) and bool(source_sync_id) and not is_closed_month
+        effective_total = _current_portfolio_total(
+            original=total_ot, finalized=completed_ot, withdrawn=retired,
+            has_verified_source=bool(source_sync_id), month=begin,
+            officially_closed=is_closed_month,
+        )
         scheduled_unique = int(row["scheduled_unique"] or 0)
         scheduled_assignments = int(row["scheduled_assignments"] or 0)
         scheduled_completed = int(row["scheduled_completed"] or 0)
         monthly_progress_by_specialty.append({
             "especialidad": row["especialidad"],
             "name": row["name"],
-            "total_ot": total_ot,
+            "total_ot": effective_total,
+            "total_ot_original": total_ot,
+            "total_ot_vigente": effective_total,
+            "retiradas_fuente": retired if eligible else 0,
+            "retiradas_hh_estimadas": float(row.get("retired_pending_hh") or 0) if eligible else 0,
+            "fuente_sincronizacion_id": int(source_sync_id) if source_sync_id else None,
+            "fuente_actualizada_en": (row["source_sync_at"].isoformat() if row.get("source_sync_at") else None),
             "total_hh": total_hh,
             "completed_ot": completed_ot,
             "completed_hh": completed_hh,
-            "progress_ot_pct": _pct(completed_ot, total_ot),
+            "progress_ot_pct": _pct(completed_ot, effective_total),
             "progress_hh_pct": _pct(completed_hh, total_hh),
             "scheduled_completed": scheduled_completed,
             "scheduled_unique": scheduled_unique,
@@ -710,6 +785,13 @@ def get_progress(year: int, month: int) -> dict[str, Any]:
             "source_completed": int(row.get("source_completed") or 0),
         })
 
+    # Once a monthly close is formalized, its audited denominator is frozen.
+    # A future automatic source sync cannot rewrite an approved month.
+    if is_closed_month and isinstance(frozen_specialties,list):
+        frozen_by_spec = {x.get("especialidad"):x for x in frozen_specialties if isinstance(x,dict)}
+        monthly_progress_by_specialty = [
+            frozen_by_spec.get(x["especialidad"],x) for x in monthly_progress_by_specialty
+        ]
 
     return {
         "year": year,

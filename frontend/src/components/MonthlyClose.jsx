@@ -4,6 +4,8 @@ import {
   downloadV2ProgressPdf,
   getV2MonthlyClose,
   getV2ProgressPdfUrl,
+  getSheetSyncStatus,
+  syncGoogleSheetNow,
 } from "../api";
 import Badge from "../shared/Badge";
 import { buildMonthlySpecialtySummary } from "../features/reporting/monthlySpecialtySummary";
@@ -21,11 +23,13 @@ const hh = (value) => number(value).toLocaleString("es-CO", { minimumFractionDig
 const pct = (value) => number(value).toLocaleString("es-CO", { maximumFractionDigits: 1 }) + "%";
 const dateLabel = (value) => value ? String(value).split("-").reverse().join("/") : "—";
 
-export default function MonthlyClose({ year, month }) {
+export default function MonthlyClose({ year, month, accessRole = "viewer" }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [closing, setClosing] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [refreshingSource, setRefreshingSource] = useState(false);
+  const [refreshRequestId, setRefreshRequestId] = useState(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
@@ -43,8 +47,55 @@ export default function MonthlyClose({ year, month }) {
 
   useEffect(() => {
     setMessage("");
+    setRefreshRequestId(null);
+    setRefreshingSource(false);
     load();
+    // Recover a pending request created before navigating back to this panel.
+    getSheetSyncStatus(year, month).then((status) => {
+      const request = status?.ultima_solicitud;
+      if (request?.estado === "PENDIENTE") {
+        setRefreshRequestId(request.id);
+        setRefreshingSource(true);
+      }
+    }).catch(() => {});
   }, [year, month]);
+
+  useEffect(() => {
+    if (!refreshRequestId) return;
+    let mounted = true;
+    let checking = false;
+    const poll = async () => {
+      if (checking) return;
+      checking = true;
+      try {
+        const status = await getSheetSyncStatus(year, month);
+        if (!mounted) return;
+        const request = status?.ultima_solicitud;
+        if (!request || Number(request.id) !== Number(refreshRequestId)) return;
+        if (request.estado === "COMPLETADA") {
+          setRefreshRequestId(null);
+          setRefreshingSource(false);
+          await load();
+          if (mounted) setMessage(
+            "Base de Google Sheets actualizada. La cartera vigente se recalculó " +
+            "sin modificar las programaciones, cierres ni OT finalizadas."
+          );
+        } else if (request.estado === "ERROR") {
+          setRefreshRequestId(null);
+          setRefreshingSource(false);
+          setError(request.error_resumido ||
+            "El agente no pudo actualizar la base de órdenes. Se conserva el último dato válido.");
+        }
+      } catch (cause) {
+        if (mounted) setError(cause.message || "No se pudo consultar el estado de la sincronización.");
+      } finally {
+        checking = false;
+      }
+    };
+    poll();
+    const id = window.setInterval(poll, 10000);
+    return () => { mounted = false; window.clearInterval(id); };
+  }, [refreshRequestId, year, month]);
 
   const progress = data?.progress || {};
   const monthly = progress.monthly || {};
@@ -58,8 +109,28 @@ export default function MonthlyClose({ year, month }) {
     [progress.specialties, progress.monthly_progress_by_specialty]
   );
 
+  async function handleRefreshSource() {
+    if (refreshingSource || data?.is_closed || accessRole !== "admin") return;
+    try {
+      setRefreshingSource(true);
+      setError("");
+      setMessage("");
+      const queued = await syncGoogleSheetNow(year, month);
+      if (queued?.estado !== "PENDIENTE" || !queued.solicitud_id) {
+        throw new Error("Google Apps Script no confirmó una solicitud de sincronización.");
+      }
+      setRefreshRequestId(queued.solicitud_id);
+      setMessage("Solicitud #" + queued.solicitud_id +
+        " registrada. Google Apps Script verificará nuevamente las OT de " +
+        MONTHS[month - 1] + ". El resultado se actualizará al completarse.");
+    } catch (cause) {
+      setRefreshingSource(false);
+      setError(cause.message || "No se pudo solicitar una nueva fotografía de Google Sheets.");
+    }
+  }
+
   async function handleCloseMonth() {
-    if (!data?.ready_to_close || closing) return;
+    if (!data?.ready_to_close || closing || refreshingSource) return;
     const confirmed = window.confirm(
       "Vas a registrar el cierre formal de " + MONTHS[month - 1] + " " + year +
       ". Las OT pendientes continuarán en backlog. ¿Deseas continuar?"
@@ -98,6 +169,8 @@ export default function MonthlyClose({ year, month }) {
   const closed = !!data?.is_closed;
   const progressPct = number(monthly.progress_ot_pct);
   const pendingCarryover = number(monthly.pending);
+  const sourceRow = specialtySummary.find((row) => row.monthly?.fuente_sincronizacion_id);
+  const latestSourceAt = sourceRow?.monthly?.fuente_actualizada_en;
 
   return (
     <div className="v2-stack monthly-close">
@@ -162,22 +235,60 @@ export default function MonthlyClose({ year, month }) {
         </div>
       </section>
 
+      <section className="v2-panel" aria-label="Actualización de cartera vigente del mes">
+        <div className="v2-section-head">
+          <div>
+            <span className="v2-kicker">CONCILIACIÓN PREVIA AL CIERRE</span>
+            <h3>Actualizar cartera vigente desde Google Sheets</h3>
+            <p>
+              Consulta nuevamente BASE DE DATOS y recalcula cuántas OT siguen
+              asignadas al mes. Conserva el universo original para comparar,
+              todas las OT finalizadas y las programaciones semanales.
+              Las OT pendientes que desaparecieron de la última fotografía
+              dejan de sumar al denominador vigente, sin borrarse del historial. Su ausencia no confirma que hayan sido trasladadas a otro mes.
+            </p>
+            <small>
+              {latestSourceAt
+                ? "Última fotografía recibida: " + new Date(latestSourceAt).toLocaleString("es-CO")
+                : "Todavía no hay una fotografía de Google Sheets de este mes."}
+            </small>
+          </div>
+          <button
+            type="button"
+            className="v2-primary"
+            onClick={handleRefreshSource}
+            disabled={closed || closing || refreshingSource || accessRole !== "admin"}
+          >
+            {closed
+              ? "Cartera congelada por cierre"
+              : refreshingSource
+                ? "Actualizando base de órdenes..."
+                : "Actualizar base y cartera vigente"}
+          </button>
+        </div>
+        {refreshingSource && (
+          <p role="status">La solicitud {refreshRequestId ? "#" + refreshRequestId : ""} está en proceso.
+            La cartera vigente se recalculará cuando el agente confirme la actualización.
+            No se alteran las semanas cerradas.</p>
+        )}
+      </section>
+
       <section className="v2-panel">
         <div className="v2-section-head">
           <div>
             <span className="v2-kicker">CONSOLIDADO FINAL</span>
             <h3>Cómo termina el período</h3>
-            <p>Resultado mensual consolidado por OT única según su última programación registrada.</p>
+            <p>La cartera vigente utiliza la última fotografía de Google Sheets; las OT históricas y los cierres semanales permanecen intactos.</p>
           </div>
           <div className="monthly-close-progress-badge">
             <strong>{pct(progressPct)}</strong>
-            <span>cumplimiento OT</span>
+            <span>cumplimiento OT programadas</span>
           </div>
         </div>
 
         <div className="monthly-close-kpis">
           <article>
-            <span>PMP mantenimiento</span>
+            <span>PMP histórico del mes</span>
             <b>{count(monthly.pmp_count)}</b>
             <small>registros del período</small>
           </article>
@@ -297,14 +408,21 @@ export default function MonthlyClose({ year, month }) {
                   <strong>{row.monthly ? pct(row.monthly.progress_ot_pct) : "—"}</strong>
                   <small>
                     {row.monthly
-                      ? `${count(row.monthly.completed_ot)} de ${count(row.monthly.total_ot)} OT únicas cumplidas`
+                      ? `${count(row.monthly.completed_ot)} de ${count(row.monthly.total_ot)} OT vigentes cumplidas`
                       : "Sin datos de cartera mensual"}
                   </small>
                   {row.monthly && (
-                    <small>
-                      {count(row.monthly.scheduled_completed)} finalizadas programadas ·{" "}
-                      {count(row.monthly.unplanned_completed)} fuera de programación
-                    </small>
+                    <>
+                      <small>
+                        Cartera original: {count(row.monthly.total_ot_original ?? row.monthly.total_ot)} OT
+                        {" · "}Cartera vigente: {count(row.monthly.total_ot_vigente ?? row.monthly.total_ot)} OT
+                        {" · "}Retiradas de la fotografía: {count(row.monthly.retiradas_fuente)} OT pendientes
+                      </small>
+                      <small>
+                        {count(row.monthly.scheduled_completed)} finalizadas programadas ·{" "}
+                        {count(row.monthly.unplanned_completed)} fuera de programación
+                      </small>
+                    </>
                   )}
                 </div>
                 <div className="monthly-close-specialty-secondary">
@@ -349,7 +467,7 @@ export default function MonthlyClose({ year, month }) {
             type="button"
             className="v2-primary monthly-close-finalize"
             onClick={handleCloseMonth}
-            disabled={!data?.ready_to_close || closing || closed}
+            disabled={!data?.ready_to_close || closing || closed || refreshingSource}
           >
             {closed ? "Mes cerrado" : closing ? "Cerrando..." : "Cerrar mes"}
           </button>

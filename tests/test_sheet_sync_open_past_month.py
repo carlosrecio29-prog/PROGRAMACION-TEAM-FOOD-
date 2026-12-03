@@ -21,7 +21,7 @@ def test_november_remains_eligible_in_december_if_week_is_guardada(monkeypatch):
 def test_no_old_month_after_formal_closure_and_no_future(monkeypatch):
     monkeypatch.setattr(service, "_period_today", lambda: date(2026, 12, 1))
     monkeypatch.setattr(service, "_past_period_still_open", lambda _: False)
-    with pytest.raises(service.SheetSyncError, match="GUARDADA"):
+    with pytest.raises(service.SheetSyncError, match="programación"):
         service._validate_active_period(2026, 11)
     with pytest.raises(service.SheetSyncError, match="futuros"):
         service._validate_active_period(2027, 1)
@@ -52,7 +52,7 @@ def test_old_month_eligibility_uses_open_week_and_unchanged_month_closure(monkey
     monkeypatch.setattr(service, "get_engine", lambda: Engine())
     assert service._past_period_still_open(date(2026, 11, 1))
     sql, params = calls[0]
-    assert "ps.estado='GUARDADA'" in sql
+    assert "ps.estado IN ('GUARDADA','CERRADA')" in sql
     assert "ps.semana_inicio >= :period" in sql
     assert "cm.periodo=:period AND cm.estado <> 'ABIERTO'" in sql
     assert params["period"] == date(2026, 11, 1)
@@ -70,7 +70,7 @@ def test_agent_picks_up_november_pending_request_not_december(monkeypatch):
         def execute(self, sql, params):
             query = str(sql)
             assert "sr.periodo<=:current" in query
-            assert "ps.estado='GUARDADA'" in query
+            assert "ps.estado IN ('GUARDADA','CERRADA')" in query
             assert "cm.estado <> 'ABIERTO'" in query
             assert params["current"] == date(2026, 12, 1)
             return Cursor()
