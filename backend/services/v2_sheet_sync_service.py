@@ -224,11 +224,12 @@ def _period_today() -> date:
 
 
 def _past_period_still_open(period: date) -> bool:
-    """Past months remain sync-eligible ONLY while a saved week is open.
+    """A past month is eligible until its *monthly* formal close.
 
-    The saved week's start defines its operational month (e.g. Nov 26-Dec 2
-    belongs to November), not the calendar month of its Wednesday cutoff.
-    Monthly and previously confirmed weekly closures are never reopened.
+    At the end of the month all weekly programs may already be CERRADA.
+    A last source refresh must still be possible, but _week_snapshots only
+    updates GUARDADA weeks and completed weekly closures remain immutable.
+    The month's operational boundary is based on the saved Thursday start.
     """
     with get_engine().connect() as conn:
         return bool(conn.execute(text("""
@@ -237,7 +238,7 @@ def _past_period_still_open(period: date) -> bool:
               SELECT 1 FROM programacion.programacion_semanal_v2 ps
               WHERE ps.semana_inicio >= :period
                 AND ps.semana_inicio < (:period + INTERVAL '1 month')
-                AND ps.estado='GUARDADA'
+                AND ps.estado IN ('GUARDADA','CERRADA')
             )
             AND NOT EXISTS (
               SELECT 1 FROM programacion.cierre_mensual_v2 cm
@@ -255,8 +256,8 @@ def _validate_active_period(year: int, month: int) -> date:
         raise SheetSyncError("Solo se pueden sincronizar períodos desde noviembre de 2026, sin meses futuros.")
     if period < current and not _past_period_still_open(period):
         raise SheetSyncError(
-            "El mes anterior solo puede actualizarse mientras conserve una "
-            "semana GUARDADA y el mes no tenga cierre formal."
+            "El mes anterior solo puede actualizarse si tiene programación "
+            "registrada y todavía no cuenta con cierre mensual formal."
         )
     return period
 
@@ -403,7 +404,7 @@ def pending_sheet_sync_requests() -> dict[str, Any]:
                       SELECT 1 FROM programacion.programacion_semanal_v2 ps
                       WHERE ps.semana_inicio>=sr.periodo
                         AND ps.semana_inicio<(sr.periodo+INTERVAL '1 month')
-                        AND ps.estado='GUARDADA'
+                        AND ps.estado IN ('GUARDADA','CERRADA')
                     )
                     AND NOT EXISTS (
                       SELECT 1 FROM programacion.cierre_mensual_v2 cm
@@ -699,8 +700,8 @@ def sync_month(*, year: int, month: int, trigger: str,
         raise SheetSyncError("Los meses anteriores a noviembre de 2026 están protegidos.")
     if period < today.replace(day=1) and not _past_period_still_open(period):
         raise SheetSyncError(
-            "No se puede sincronizar un mes anterior sin semanas GUARDADA. "
-            "Los cierres formales permanecen protegidos."
+            "No se puede sincronizar un mes anterior sin programación o "
+            "con el cierre mensual formalizado. Los cierres semanales permanecen protegidos."
         )
     engine = get_engine()
     try:
