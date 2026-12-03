@@ -279,9 +279,15 @@ def sheet_sync_push(request: Request, body: SheetSyncPushRequest):
     # Apps Script envía los datos; Vercel no tiene que entrar en la app web de Google.
     _sheet_agent_authorized(request)
     today=datetime.now(ZoneInfo("America/Bogota")).date()
-    if (body.year, body.month) != (today.year, today.month):
-        raise HTTPException(422, "El agente solo puede enviar el mes actual.")
     period=date(body.year,body.month,1)
+    current_period=today.replace(day=1)
+    if period>current_period or period<date(2026,11,1):
+        raise HTTPException(422, "No se permite sincronizar meses futuros ni anteriores a noviembre de 2026.")
+    # Daily automatic snapshots continue to cover the current month only.
+    # Older months are eligible solely through an explicit pending request
+    # and only while their operational week remains GUARDADA.
+    if period<current_period and body.request_id is None:
+        raise HTTPException(422, "Para actualizar una semana anterior sin cerrar, solicita la sincronización desde la aplicación.")
     if body.request_id is not None:
         try:
             ensure_pending_sheet_request(body.request_id,period)
