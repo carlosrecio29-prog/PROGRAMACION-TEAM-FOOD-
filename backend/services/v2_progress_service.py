@@ -46,9 +46,11 @@ def aggregate_progress(headers: list[dict[str, Any]], items: list[dict[str, Any]
         week.update({
             "programming_id": int(row["id"]),
             "programmed": 0, "finalized": 0, "pending": 0, "annulled": 0,
+            "excluded_operation": 0,
             "not_found": 0, "unchecked": 0,
             "hh_programmed": 0.0, "hh_finalized": 0.0,
             "hh_pending": 0.0, "hh_annulled": 0.0, "hh_not_found": 0.0,
+            "hh_excluded_operation": 0.0,
             "origin_backlog": 0, "progress_ot_pct": 0.0,
             "progress_hh_pct": 0.0,
         })
@@ -68,7 +70,10 @@ def aggregate_progress(headers: list[dict[str, Any]], items: list[dict[str, Any]
             week["origin_backlog"] += 1
         # Una programación GUARDADA todavía no equivale a una OT finalizada o pendiente.
         if week["estado"] == "CERRADA" and item.get("estado_cierre"):
-            if item.get("anulado"):
+            if item.get("estado_cierre") == "EXCLUIDA_OPERACION":
+                week["excluded_operation"] += 1
+                week["hh_excluded_operation"] += hh
+            elif item.get("anulado"):
                 week["annulled"] += 1
                 week["hh_annulled"] += hh
             elif item["finalizado"] is True:
@@ -90,12 +95,16 @@ def aggregate_progress(headers: list[dict[str, Any]], items: list[dict[str, Any]
 
     weeks = sorted(by_week.values(), key=lambda w: (w["semana_inicio"], w["especialidad"]))
     totals = {key: 0 for key in (
-        "programmed", "finalized", "pending", "annulled", "not_found", "unchecked",
-        "origin_backlog", "hh_programmed", "hh_finalized", "hh_pending", "hh_annulled", "hh_not_found",
+        "programmed", "finalized", "pending", "annulled", "excluded_operation",
+        "not_found", "unchecked", "origin_backlog",
+        "hh_programmed", "hh_finalized", "hh_pending", "hh_annulled",
+        "hh_excluded_operation", "hh_not_found",
     )}
     operational_totals = {
-        "programmed": 0, "finalized": 0, "pending": 0, "annulled": 0, "unchecked": 0,
+        "programmed": 0, "finalized": 0, "pending": 0, "annulled": 0,
+        "excluded_operation": 0, "unchecked": 0,
         "hh_programmed": 0.0, "hh_finalized": 0.0, "hh_pending": 0.0, "hh_annulled": 0.0,
+        "hh_excluded_operation": 0.0,
         "weeks_tracking": 0, "weeks_closed": 0, "weeks_open": 0,
         "latest_tracking_at": None,
     }
@@ -106,8 +115,12 @@ def aggregate_progress(headers: list[dict[str, Any]], items: list[dict[str, Any]
         closed = week["estado"] == "CERRADA"
         track = tracking.get(int(week["id"]))
 
-        effective_programmed = max(0, week["programmed"] - week["annulled"])
-        effective_hh = max(0.0, week["hh_programmed"] - week["hh_annulled"])
+        effective_programmed = max(
+            0, week["programmed"] - week["annulled"] - week["excluded_operation"]
+        )
+        effective_hh = max(
+            0.0, week["hh_programmed"] - week["hh_annulled"] - week["hh_excluded_operation"]
+        )
         week["progress_ot_pct"] = _pct(week["finalized"], effective_programmed) if closed else None
         week["progress_hh_pct"] = _pct(week["hh_finalized"], effective_hh) if closed else None
 
@@ -117,11 +130,13 @@ def aggregate_progress(headers: list[dict[str, Any]], items: list[dict[str, Any]
             week["operational_finalized"] = week["finalized"]
             week["operational_pending"] = week["pending"]
             week["operational_annulled"] = week["annulled"]
+            week["operational_excluded_operation"] = week["excluded_operation"]
             week["operational_unchecked"] = week["not_found"]
             week["operational_hh_programmed"] = week["hh_programmed"]
             week["operational_hh_finalized"] = week["hh_finalized"]
             week["operational_hh_pending"] = week["hh_pending"]
             week["operational_hh_annulled"] = week["hh_annulled"]
+            week["operational_hh_excluded_operation"] = week["hh_excluded_operation"]
             week["operational_progress_ot_pct"] = week["progress_ot_pct"]
             week["operational_progress_hh_pct"] = week["progress_hh_pct"]
             week["tracking_at"] = None
@@ -132,11 +147,13 @@ def aggregate_progress(headers: list[dict[str, Any]], items: list[dict[str, Any]
             week["operational_finalized"] = int(track.get("finalizados") or 0)
             week["operational_pending"] = int(track.get("pendientes") or 0)
             week["operational_annulled"] = 0
+            week["operational_excluded_operation"] = 0
             week["operational_unchecked"] = int(track.get("sin_coincidencia") or 0)
             week["operational_hh_programmed"] = float(track.get("hh_programadas") or week["hh_programmed"] or 0)
             week["operational_hh_finalized"] = float(track.get("hh_finalizadas") or 0)
             week["operational_hh_pending"] = float(track.get("hh_pendientes") or 0)
             week["operational_hh_annulled"] = 0.0
+            week["operational_hh_excluded_operation"] = 0.0
             week["operational_progress_ot_pct"] = float(track.get("avance_ot_pct") or 0)
             week["operational_progress_hh_pct"] = float(track.get("avance_hh_pct") or 0)
             week["tracking_at"] = track.get("registrado_en")
@@ -153,11 +170,13 @@ def aggregate_progress(headers: list[dict[str, Any]], items: list[dict[str, Any]
             week["operational_finalized"] = 0
             week["operational_pending"] = 0
             week["operational_annulled"] = 0
+            week["operational_excluded_operation"] = 0
             week["operational_unchecked"] = week["programmed"]
             week["operational_hh_programmed"] = week["hh_programmed"]
             week["operational_hh_finalized"] = 0.0
             week["operational_hh_pending"] = 0.0
             week["operational_hh_annulled"] = 0.0
+            week["operational_hh_excluded_operation"] = 0.0
             week["operational_progress_ot_pct"] = None
             week["operational_progress_hh_pct"] = None
             week["tracking_at"] = None
@@ -169,9 +188,11 @@ def aggregate_progress(headers: list[dict[str, Any]], items: list[dict[str, Any]
             totals[key] += week[key]
             specialty_agg[week["especialidad"]][key] += week[key]
 
-        for key in ("programmed", "finalized", "pending", "annulled", "unchecked"):
+        for key in ("programmed", "finalized", "pending", "annulled",
+                    "excluded_operation", "unchecked"):
             operational_totals[key] += int(week[f"operational_{key}"] or 0)
-        for key in ("hh_programmed", "hh_finalized", "hh_pending", "hh_annulled"):
+        for key in ("hh_programmed", "hh_finalized", "hh_pending", "hh_annulled",
+                    "hh_excluded_operation"):
             operational_totals[key] += float(week[f"operational_{key}"] or 0)
 
         specialty_agg[week["especialidad"]]["weeks"] += 1
@@ -180,24 +201,29 @@ def aggregate_progress(headers: list[dict[str, Any]], items: list[dict[str, Any]
     for key in totals:
         if key.startswith("hh_"):
             totals[key] = round(totals[key], 2)
-    for key in ("hh_programmed", "hh_finalized", "hh_pending", "hh_annulled"):
+    for key in ("hh_programmed", "hh_finalized", "hh_pending", "hh_annulled",
+                "hh_excluded_operation"):
         operational_totals[key] = round(operational_totals[key], 2)
     operational_totals["progress_ot_pct"] = _pct(
         operational_totals["finalized"],
-        max(0, operational_totals["programmed"] - operational_totals["annulled"]),
+        max(0, operational_totals["programmed"] - operational_totals["annulled"]
+            - operational_totals["excluded_operation"]),
     )
     operational_totals["progress_hh_pct"] = _pct(
         operational_totals["hh_finalized"],
-        max(0.0, operational_totals["hh_programmed"] - operational_totals["hh_annulled"]),
+        max(0.0, operational_totals["hh_programmed"] - operational_totals["hh_annulled"]
+            - operational_totals["hh_excluded_operation"]),
     )
 
     unique = {"programmed": len(latest), "finalized": 0, "pending": 0, "annulled": 0,
-              "not_found": 0, "unchecked": 0}
+              "excluded_operation": 0, "not_found": 0, "unchecked": 0}
     unresolved = []
     for record in latest.values():
         status = record["_estado_programacion"]
         if status != "CERRADA" or not record.get("estado_cierre"):
             unique["unchecked"] += 1
+        elif record.get("estado_cierre") == "EXCLUIDA_OPERACION":
+            unique["excluded_operation"] += 1
         elif record.get("anulado"):
             unique["annulled"] += 1
         elif record["finalizado"] is True:
@@ -206,7 +232,9 @@ def aggregate_progress(headers: list[dict[str, Any]], items: list[dict[str, Any]
             unique["pending"] += 1
         else:
             unique["not_found"] += 1
-        if status == "CERRADA" and not record.get("anulado") and record["finalizado"] is not True:
+        if (status == "CERRADA" and not record.get("anulado")
+                and record.get("estado_cierre") != "EXCLUIDA_OPERACION"
+                and record["finalizado"] is not True):
             unresolved.append({
                 "numero_ot": record.get("numero_ot") or "SIN ASIGNAR",
                 "activo": record.get("activo_codigo") or "",
@@ -224,10 +252,12 @@ def aggregate_progress(headers: list[dict[str, Any]], items: list[dict[str, Any]
             if key.startswith("hh_"):
                 record[key] = round(record[key], 2)
         record["progress_ot_pct"] = _pct(
-            record["finalized"], max(0, record["programmed"] - record["annulled"])
+            record["finalized"], max(0, record["programmed"] - record["annulled"]
+                                     - record["excluded_operation"])
         )
         record["progress_hh_pct"] = _pct(
-            record["hh_finalized"], max(0.0, record["hh_programmed"] - record["hh_annulled"])
+            record["hh_finalized"], max(0.0, record["hh_programmed"] - record["hh_annulled"]
+                                         - record["hh_excluded_operation"])
         )
 
     unique["programmed_from_pmp"] = sum(
@@ -236,7 +266,8 @@ def aggregate_progress(headers: list[dict[str, Any]], items: list[dict[str, Any]
     )
     unique["from_prior_backlog"] = unique["programmed"] - unique["programmed_from_pmp"]
     unique["progress_ot_pct"] = _pct(
-        unique["finalized"], max(0, unique["programmed"] - unique["annulled"])
+        unique["finalized"], max(0, unique["programmed"] - unique["annulled"]
+                                - unique["excluded_operation"])
     )
     complete = bool(weeks) and all(w["estado"] == "CERRADA" for w in weeks)
     return {
