@@ -16,6 +16,7 @@ export const VIEW_META = {
   backlog: ["Backlog acumulado", "OT pendientes conservadas hasta confirmar su finalización."],
   pending: ["Completar datos", "Completa sólo los datos que faltan en los planes del periodo."],
   technicians: ["Programación de técnicos", "Programa turnos, ausencias y disponibilidad mensual del personal."],
+  monthlyOrders: ["Cargar órdenes del mes", "Vincula las OT de Google Sheets BASE DE DATOS con el PMP del mes seleccionado."],
   imports: ["Actualizar base", "Carga los Excel del software de mantenimiento en un único lugar."],
 };
 
@@ -33,7 +34,8 @@ export const NAV_GROUPS = [
     { id: "monthly", label: "Cierre mensual", code: "CM" },
   ] },
   { label: "Backlog", items: [{ id: "backlog", label: "Seguimiento acumulado", code: "BL" }] },
-  { label: "Administración", items: [
+  { label: "Cargar órdenes del mes", items: [
+    { id: "monthlyOrders", label: "Cargar OT desde Google Sheets", code: "OT" },
     { id: "imports", label: "Cargar Excel", code: "EX" },
     { id: "pending", label: "Completar datos", code: "CD", indicator: "pending" },
   ] },
