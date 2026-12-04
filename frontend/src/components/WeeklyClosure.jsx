@@ -655,7 +655,7 @@ export default function WeeklyClosure({ year, month, onOpenBacklog }) {
                   <div className="v2-table-wrap"><table>
                     <thead><tr><th>OT programada</th><th>Equipo</th><th>Plan</th><th>H-H</th><th>Estado en {previewMode === "api" ? "API" : "Excel"}</th><th>Estado aplicado</th><th>Coincidencia</th><th>Definir actividad</th><th>Comentario</th><th>Resultado</th></tr></thead>
                     <tbody>{(preview.rows||[]).map((row,i)=>(
-                      <tr key={i} style={row.finalizado === null && !row.anulado ? { background: "rgba(234, 179, 8, 0.12)" } : undefined}>
+                      <tr key={i} style={row.finalizado === null && !row.anulado && !row.excluida_operacion ? { background: "rgba(234, 179, 8, 0.12)" } : undefined}>
                         <td><b>{row.numero_ot || "SIN OT"}</b></td><td>{row.activo}</td><td>{row.plan}</td>
                         <td>{fmt(row.hh,2)}</td>
                         <td>{row.estado_excel || (row.estado_manual ? "No figura en la fuente" : "NO ENCONTRADA")}</td>
@@ -721,7 +721,9 @@ export default function WeeklyClosure({ year, month, onOpenBacklog }) {
                           ) : "—"}
                         </td>
                         <td>{
-                          row.anulado || manualResolutions[row.orden_mantenimiento_id]?.estado_manual === "ANULADA"
+                          row.excluida_operacion
+                            ? "EXCLUIDA · OPERACIÓN (GOOGLE SHEETS)"
+                            : row.anulado || manualResolutions[row.orden_mantenimiento_id]?.estado_manual === "ANULADA"
                             ? "ANULADA · NO VA A BACKLOG"
                             : row.finalizado === true
                               ? "FINALIZADA"
