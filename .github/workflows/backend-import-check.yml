@@ -15,7 +15,11 @@ jobs:
       - name: Comprobar sintaxis Python
         run: python -m compileall -q api backend
       - name: Instalar dependencias
-        run: pip install -r requirements.txt
+        run: |
+          # Vercel da preferencia a pyproject.toml frente a requirements.txt.
+          pip install --no-cache-dir .
+          python -c "import fastapi; print('FastAPI real:', fastapi.__version__); assert fastapi.__version__ == '0.118.3'"
+
       - name: Cargar FastAPI y rutas
         run: python -c "from api.index import app; print('API importada correctamente, rutas:', len(app.routes))"
 
