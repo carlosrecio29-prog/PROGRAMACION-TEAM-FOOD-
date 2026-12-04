@@ -45,6 +45,10 @@ jobs:
               print("health",response.status_code,response.text[:240])
               assert response.status_code in (200,503)
           PY
+      - name: Pruebas de solicitudes mensuales con agente en pausa
+        run: |
+          pip install pytest
+          pytest -q tests/test_sheet_sync_queue_stale_agent.py
       - name: Comprobar endpoints públicos en Vercel
         run: |
           python - <<'PY'
