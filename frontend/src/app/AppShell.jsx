@@ -35,6 +35,14 @@ function SidebarIcon({ type }) {
     );
   }
 
+  if (type === "Cargar órdenes del mes") {
+    return (
+      <svg {...common}>
+        <path d="M4 3h12l4 4v7h-2V8h-4V5H6v14h8v2H4V3Zm8 7v2H8v-2h4Zm0 4v2H8v-2h4Zm5 2h2v3h3v2h-3v3h-2v-3h-3v-2h3v-3Z" />
+      </svg>
+    );
+  }
+
   if (type === "Backlog") {
     return (
       <svg {...common}>
@@ -121,6 +129,14 @@ function SubmenuIcon({ id }) {
     return (
       <svg {...common}>
         <path d="M5 3h14v3H5V3Zm0 6h14v3H5V9Zm0 6h9v3H5v-3Zm11 0h3v2h2v3h-2v2h-3v-2h-2v-3h2v-2Z" />
+      </svg>
+    );
+  }
+
+  if (id === "monthlyOrders") {
+    return (
+      <svg {...common}>
+        <path d="M5 3h10l4 4v7h-2V8h-4V5H7v15h6v2H5V3Zm4 7h6v2H9v-2Zm0 4h5v2H9v-2Zm9 1h2v3h3v2h-3v3h-2v-3h-3v-2h3v-3Z" />
       </svg>
     );
   }
