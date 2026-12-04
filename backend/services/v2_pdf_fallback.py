@@ -363,11 +363,20 @@ def _summary(pdf, label, summary, monthly=False):
         ("Finalizadas",_fmt(summary["finalized"]),"Resultado del cierre",GREEN,MINT),
         ("Pendientes",_fmt(summary["pending"]),"Por atender",AMBER,CREAM),
         ("Anuladas",_fmt(summary.get("annulled",0)),"No pasan a backlog",GRAY,PALE),
+        *([("Excluidas OPERACIÓN",_fmt(summary.get("excluded_operation",0)),
+            "No son mantenimiento; plan histórico intacto",GRAY,PALE)] if not monthly
+          and summary.get("excluded_operation") else []),
         ("HH programadas",_fmt(summary["hh_programmed"],1),"",BLUE,PALE),
         ("HH de OT cerradas",_fmt(summary["hh_finalized"],1),"",GREEN,MINT),
-        ("Cumplimiento OT",_fmt(_pct(summary["finalized"],summary["programmed"]),1)+"%",
-         "Sobre OT programadas",BLUE,PALE),
-        ("Cumplimiento HH",_fmt(_pct(summary["hh_finalized"],summary["hh_programmed"]),1)+"%",
+        ("Cumplimiento OT",_fmt(_pct(
+            summary["finalized"],
+            max(0,summary["programmed"]-summary.get("annulled",0)
+                -summary.get("excluded_operation",0))),1)+"%",
+         "Sobre mantenimiento válido",BLUE,PALE),
+        ("Cumplimiento HH",_fmt(_pct(
+            summary["hh_finalized"],
+            max(0,summary["hh_programmed"]-summary.get("hh_annulled",0)
+                -summary.get("hh_excluded_operation",0))),1)+"%",
          "",GREEN,MINT),
     ]
     pdf.cards(metrics)
@@ -382,9 +391,10 @@ def _kpi_note(pdf, summary, monthly=False):
         f"Finalizaron {_fmt(summary['finalized'])}, quedaron "
         f"{_fmt(summary['pending'])} pendientes y "
         f"{_fmt(summary['not_found'])} no encontradas y "
-        f"{_fmt(summary.get('annulled',0))} anuladas. "
-        f"El cumplimiento fue {_fmt(_pct(summary['finalized'], max(0, summary['programmed']-summary.get('annulled',0))),1)}% "
-        f"por OT y {_fmt(_pct(summary['hh_finalized'],max(0,summary['hh_programmed']-summary.get('hh_annulled',0))),1)}% "
+        f"{_fmt(summary.get('annulled',0))} anuladas y "
+        f"{_fmt(summary.get('excluded_operation',0))} excluidas por OPERACION. "
+        f"El cumplimiento fue {_fmt(_pct(summary['finalized'], max(0, summary['programmed']-summary.get('annulled',0)-summary.get('excluded_operation',0))),1)}% "
+        f"por OT y {_fmt(_pct(summary['hh_finalized'],max(0,summary['hh_programmed']-summary.get('hh_annulled',0)-summary.get('hh_excluded_operation',0))),1)}% "
         f"por HH estimadas."
     )
     pdf.y-=8
@@ -399,6 +409,7 @@ def _status_and_progress(pdf, summary):
         ("PENDIENTES",summary["pending"],AMBER),
         ("NO ENCONTRADAS",summary["not_found"],RED),
         ("ANULADAS",summary.get("annulled",0),GRAY),
+        ("EXCLUIDAS OPERACION",summary.get("excluded_operation",0),GRAY),
         ("SIN VERIFICAR",summary.get("unchecked",0),GRAY),
     ]
     pdf.donut(118,center_y,54,segments)
@@ -408,9 +419,11 @@ def _status_and_progress(pdf, summary):
         pdf.text(215,legend_y,label+"   "+_fmt(count),8,INK)
         legend_y-=25
     pdf.progress(435,pdf.y-31,343,"CUMPLIMIENTO POR OT",
-                 summary["finalized"],max(0,summary["programmed"]-summary.get("annulled",0)),GREEN)
+                 summary["finalized"],max(0,summary["programmed"]-summary.get("annulled",0)
+                     -summary.get("excluded_operation",0)),GREEN)
     pdf.progress(435,pdf.y-96,343,"CUMPLIMIENTO POR HH",
-                 summary["hh_finalized"],max(0,summary["hh_programmed"]-summary.get("hh_annulled",0)),BLUE)
+                 summary["hh_finalized"],max(0,summary["hh_programmed"]-summary.get("hh_annulled",0)
+                     -summary.get("hh_excluded_operation",0)),BLUE)
     pdf.y-=146
 
 
@@ -673,6 +686,13 @@ def render_progress_fallback(data: dict[str,Any],year:int,month:int,
                     _fmt(w["not_found"]),_fmt(w["hh_programmed"],2),
                     _fmt(w["hh_finalized"],2)]],
                   [129,129,129,129,131,132])
+        if w.get("excluded_operation"):
+            pdf.paragraph(
+                f"OT historicamente programadas: {_fmt(w['programmed'])}. "
+                f"Fuera del alcance de mantenimiento por reclasificacion OPERACION "
+                f"en Google Sheets: {_fmt(w['excluded_operation'])}. "
+                "No se suman como finalizadas, pendientes ni anuladas."
+            )
         _detail_table(pdf,detail_rows or [],monthly=False)
         # Only one unplanned-finalizations section in the weekly report.
         # Do not mix source detection timestamps with physical finish dates.

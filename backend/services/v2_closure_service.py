@@ -136,7 +136,9 @@ def _effective_closure_state(
     """La decisión manual prevalece; conservar la evidencia del Excel por separado."""
     excel_state = normalize_text(matched.get("estado")) if matched else ""
     excel_reason = "ESTADO_VACIO" if matched and not excel_state else match_reason
-    if not saved_manual:
+    if not saved_manual or excel_state == "EXCLUIDA_OPERACION":
+        # Authoritative Google Sheets classification always overrides any
+        # stale maintenance status manually saved before the reclassification.
         return {
             "matched": matched, "state": excel_state, "reason": excel_reason,
             "excel_state": excel_state, "excel_reason": excel_reason,
@@ -234,6 +236,12 @@ def _api_closure_calendar(programming_id: int) -> tuple[bytes, dict[str, Any]]:
     excluded=[]
     for row in rows:
         if row["fuente_operacion"]:
+            # Preserve the saved weekly programming and master plan as history.
+            # Source-confirmed OPERACIÓN is a separate *excluded* result, not
+            # ANULADA, PENDIENTE, FINALIZADA or a missing OT. Matching uses the
+            # original identifiers; the API source is independently hashed.
+            tab.append([row["numero_ot"],row["activo_codigo"],
+                        row["plan_clave_software"],"EXCLUIDA_OPERACION"])
             excluded.append(row["numero_ot"])
             continue
         if row["fuente_estado"]:
@@ -246,12 +254,6 @@ def _api_closure_calendar(programming_id: int) -> tuple[bytes, dict[str, Any]]:
             histories+=1
         else:
             missing+=1
-    if excluded:
-        raise V2ClosureError(
-            "Estas OT siguen clasificadas como OPERACIÓN en BASE DE DATOS: "
-            + ", ".join(excluded[:12]) +
-            ". Retíralas de la programación antes de confirmar el cierre."
-        )
     buffer=BytesIO()
     document.save(buffer)
     return buffer.getvalue(),{
@@ -260,6 +262,8 @@ def _api_closure_calendar(programming_id: int) -> tuple[bytes, dict[str, Any]]:
         "sync_at":last_run["terminado_en"].isoformat(),
         "from_month":sources,"historic_finalized":histories,
         "not_in_source":missing,"programmed":len(rows),
+        "excluidas_operacion":len(excluded),
+        "excluidas_operacion_ots":excluded,
     }
 
 
@@ -324,7 +328,9 @@ def preview_week_closure(*, programming_id: int, content: bytes) -> dict[str, An
         """), {"id": programming_id}).mappings().all()
         manual_states = _load_manual_tracking_states(conn, programming_id)
     summary = {"programmed": len(items), "finalized": 0, "pending": 0,
-               "annulled": 0, "not_found": 0, "missing": 0,
+               "annulled": 0, "excluded_operation": 0,
+               "hh_excluded_operation": 0.0,
+               "not_found": 0, "missing": 0,
                "conflicts": 0, "blank_states": 0, "manual_resolved": 0,
                "manual_discrepancies": 0, "hh_programmed": 0.0,
                "hh_finalized": 0.0, "hh_pending": 0.0, "hh_annulled": 0.0}
@@ -335,15 +341,19 @@ def preview_week_closure(*, programming_id: int, content: bytes) -> dict[str, An
             matched, reason, manual_states.get(int(item["item_id"]))
         )
         state = decision["state"]
+        excluded_operation = state == "EXCLUIDA_OPERACION"
         annulled = _is_annulled(state) if state else False
-        finalized = None if annulled or not state else _is_finalized(state)
+        finalized = None if excluded_operation or annulled or not state else _is_finalized(state)
         hh = float(item["hh_programadas"] or 0)
         summary["hh_programmed"] += hh
         if decision["manual"]:
             summary["manual_resolved"] += 1
             if decision["discrepancy"]:
                 summary["manual_discrepancies"] += 1
-        if annulled:
+        if excluded_operation:
+            summary["excluded_operation"] += 1
+            summary["hh_excluded_operation"] += hh
+        elif annulled:
             summary["annulled"] += 1
             summary["hh_annulled"] += hh
         elif finalized is True:
@@ -373,6 +383,7 @@ def preview_week_closure(*, programming_id: int, content: bytes) -> dict[str, An
             "discrepancia_manual_excel": decision["discrepancy"],
             "comentario_manual": decision["comment"],
             "finalizado": finalized, "anulado": annulled,
+            "excluida_operacion": excluded_operation,
             "coincidencia": decision["reason"],
             "coincidencia_excel": decision["excel_reason"],
             "alternativas_en_excel": [
@@ -381,9 +392,12 @@ def preview_week_closure(*, programming_id: int, content: bytes) -> dict[str, An
                 for candidate in by_ot.get(normalize_text(item["numero_ot"]), [])[:5]
             ] if finalized is None and not annulled else [],
         })
-    for key in ("hh_programmed", "hh_finalized", "hh_pending", "hh_annulled"):
+    for key in ("hh_programmed", "hh_finalized", "hh_pending", "hh_annulled",
+                "hh_excluded_operation"):
         summary[key] = round(summary[key], 2)
-    effective_hh = summary["hh_programmed"] - summary["hh_annulled"]
+    summary["eligible_programmed"] = summary["programmed"] - summary["excluded_operation"]
+    effective_hh = (summary["hh_programmed"] - summary["hh_annulled"]
+                    - summary["hh_excluded_operation"])
     summary["compliance_pct"] = round(
         summary["hh_finalized"] / effective_hh * 100, 1
     ) if effective_hh > 0 else 0
@@ -427,13 +441,22 @@ def get_week_closure(programming_id: int) -> dict[str, Any]:
             ORDER BY pi.finalizado DESC NULLS LAST,a.area_codigo,o.numero_ot NULLS LAST,a.codigo,p.plan_trabajo
         """), {"id": programming_id}).mappings()]
     verified_rows = [row for row in rows if row.get("estado_cierre")]
-    active_verified_rows = [row for row in verified_rows if not row.get("anulado")]
+    operation_rows = [row for row in verified_rows
+                      if row.get("estado_cierre") == "EXCLUIDA_OPERACION"]
+    active_verified_rows = [row for row in verified_rows
+                            if not row.get("anulado")
+                            and row.get("estado_cierre") != "EXCLUIDA_OPERACION"]
     hh_programmed = round(sum(float(row.get("hh_programadas") or 0) for row in rows), 2)
     hh_annulled = round(sum(
         float(row.get("hh_programadas") or 0)
         for row in verified_rows if row.get("anulado")
     ), 2)
-    hh_compliance_base = round(max(0.0, hh_programmed - hh_annulled), 2)
+    hh_excluded_operation = round(sum(
+        float(row.get("hh_programadas") or 0) for row in operation_rows
+    ), 2)
+    hh_compliance_base = round(
+        max(0.0, hh_programmed - hh_annulled - hh_excluded_operation), 2
+    )
     hh_finalized = round(sum(
         float(row.get("hh_programadas") or 0)
         for row in active_verified_rows if row.get("finalizado") is True
@@ -452,6 +475,9 @@ def get_week_closure(programming_id: int) -> dict[str, Any]:
         "summary": {
             "verified": bool(rows) and len(verified_rows) == len(rows),
             "programmed": len(rows),
+            "eligible_programmed": len(rows) - len(operation_rows),
+            "excluded_operation": len(operation_rows),
+            "hh_excluded_operation": hh_excluded_operation,
             "finalized": finalized,
             "pending": pending,
             "not_found": not_found,
@@ -540,6 +566,7 @@ def close_week_from_calendar(
         pending_ids: list[int] = []
         not_found_ids: list[int] = []
         annulled_ids: list[int] = []
+        operation_excluded_ids: list[int] = []
 
         for item in items:
             original_ot = normalize_text(item.get("numero_ot"))
@@ -629,6 +656,42 @@ def close_week_from_calendar(
                     f"{'OT ' + str(item['numero_ot']) if item.get('numero_ot') else 'Actividad sin OT'}: ESTADO_VACIO en el calendario. "
                     "El archivo no permite decidir entre FINALIZADA o PENDIENTE."
                 )
+            if state == "EXCLUIDA_OPERACION":
+                if filename != "GOOGLE_SHEETS_API":
+                    raise V2ClosureError(
+                        "EXCLUIDA_OPERACION requiere verificación contra la API de Google Sheets."
+                    )
+                # Validate in the same close transaction: never let an
+                # arbitrary Excel or changed Sheets state exclude a real PMP.
+                verified_op = conn.execute(text("""
+                    SELECT 1
+                    FROM programacion.google_sheet_ot_estado_v2 gs
+                    WHERE gs.periodo=:period
+                      AND gs.numero_ot=upper(btrim(:numero_ot))
+                      AND gs.es_operacion=true
+                      AND upper(btrim(gs.activo_codigo))=upper(btrim(:activo))
+                    LIMIT 1
+                """), {
+                    "period": programming["semana_inicio"].replace(day=1),
+                    "numero_ot": item["numero_ot"],
+                    "activo": item["activo_codigo"],
+                }).scalar()
+                if not verified_op:
+                    raise V2ClosureError(
+                        f"La OT {item['numero_ot']} ya no está verificada como OPERACIÓN. "
+                        "Vuelve a comparar Google Sheets antes de cerrar."
+                    )
+                conn.execute(text("""
+                    UPDATE programacion.programacion_item_v2
+                    SET estado_cierre='EXCLUIDA_OPERACION',
+                        finalizado=NULL,anulado=false,
+                        comentario_cierre='Reclasificada como OPERACIÓN según Google Sheets; '
+                                         || 'no cuenta como mantenimiento. Programación histórica conservada.',
+                        verificado_en=now(),cierre_fuente=:filename
+                    WHERE id=:item_id
+                """), {"item_id": item["item_id"], "filename": filename})
+                operation_excluded_ids.append(int(item["orden_mantenimiento_id"]))
+                continue
             annulled = _is_annulled(state)
             finalized = False if annulled else _is_finalized(state)
             closure_source = (
@@ -717,6 +780,16 @@ def close_week_from_calendar(
                     ultima_programacion_id=NULL,actualizado_en=now()
                 WHERE orden_mantenimiento_id=ANY(CAST(:ids AS bigint[]))
             """), {"ids": finalized_ids, "closed_by": closed_by})
+
+        if operation_excluded_ids:
+            conn.execute(text("""
+                UPDATE programacion.backlog_v2
+                SET estado_seguimiento='EXCLUIDA_OPERACION',
+                    ultimo_resultado_cierre='EXCLUIDA_OPERACION',
+                    ultimo_cierre_en=now(),ultima_programacion_id=NULL,
+                    actualizado_en=now()
+                WHERE orden_mantenimiento_id=ANY(CAST(:ids AS bigint[]))
+            """), {"ids":operation_excluded_ids})
 
         if annulled_ids:
             conn.execute(text("""

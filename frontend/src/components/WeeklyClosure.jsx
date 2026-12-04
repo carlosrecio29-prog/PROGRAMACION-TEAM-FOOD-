@@ -77,7 +77,9 @@ export default function WeeklyClosure({ year, month, onOpenBacklog }) {
   const [previewMode, setPreviewMode] = useState("excel");
   const [acceptMissing, setAcceptMissing] = useState(false);
   const [manualResolutions, setManualResolutions] = useState({});
-  const problemRows = (preview?.rows || []).filter(row => row.finalizado === null && !row.anulado);
+  const problemRows = (preview?.rows || []).filter(
+    row => row.finalizado === null && !row.anulado && !row.excluida_operacion
+  );
   const noOtRows = problemRows.filter(row => row.coincidencia === "SIN_NUMERO_OT");
   const missingReasons = ["NO_ENCONTRADA", "NO_ENCONTRADA_SIN_OT"];
   const missingRows = problemRows.filter(row => missingReasons.includes(row.coincidencia));
@@ -275,7 +277,7 @@ export default function WeeklyClosure({ year, month, onOpenBacklog }) {
       await load();
       const s = result.summary || {};
       setMessage(
-        `Cierre realizado: ${number(s.finalized)} finalizadas, ${number(s.pending)} pendientes, ${number(s.annulled)} anuladas y ${number(s.not_found)} no encontradas. ${number(s.moved_to_backlog)} OT quedaron en BACKLOG.`,
+        `Cierre realizado: ${number(s.finalized)} finalizadas, ${number(s.pending)} pendientes, ${number(s.annulled)} anuladas, ${number(s.excluded_operation)} excluidas por OPERACIÓN y ${number(s.not_found)} no encontradas. ${number(s.moved_to_backlog)} OT quedaron en BACKLOG.`,
       );
       setFile(null);
       setPreview(null);
@@ -308,6 +310,7 @@ export default function WeeklyClosure({ year, month, onOpenBacklog }) {
   const pending = number(summary.pending);
   const notFound = number(summary.not_found);
   const annulled = number(summary.annulled);
+  const excludedOperation = number(summary.excluded_operation);
   const unchecked = number(summary.unchecked, rows.length);
   const verified = summary.verified === true;
   const hhTotal = number(summary.hh_programmed);
@@ -585,11 +588,20 @@ export default function WeeklyClosure({ year, month, onOpenBacklog }) {
                 <p><b>{preview.summary?.programmed}</b> OT programadas · <b>{preview.summary?.finalized}</b> finalizadas ·
                   <b> {preview.summary?.pending}</b> abiertas/pendientes ·
                   <b> {preview.summary?.annulled || 0}</b> anuladas ·
+                  <b> {preview.summary?.excluded_operation || 0}</b> excluidas por OPERACIÓN ·
                   <b> {preview.summary?.manual_resolved || 0}</b> resueltas desde Seguimiento ·
                   <b> {preview.summary?.missing}</b> realmente no encontradas ·
                   <b> {preview.summary?.conflicts}</b> con conflicto de OT, equipo o plan ·
                   <b> {preview.summary?.blank_states}</b> sin estado.
                   {previewMode === "api" ? "Fuente: API Google Sheets" : `Archivo: ${preview.summary?.calendar_rows} filas.`}</p>
+                {(preview.summary?.excluded_operation || 0) > 0 && (
+                  <div className="v2-success" role="status">
+                    Google Sheets confirma {preview.summary.excluded_operation}
+                    {" "}OT como OPERACIÓN: no contarán como trabajos de mantenimiento
+                    ni pasarán a su backlog. Permanecen en la programación histórica.
+                    Cartera elegible: {preview.summary.eligible_programmed} OT.
+                  </div>
+                )}
                 <p>H-H: {fmt(preview.summary?.hh_programmed,2)} programadas · {fmt(preview.summary?.hh_finalized,2)} finalizadas ·
                   {fmt(preview.summary?.hh_pending,2)} pendientes. Cumplimiento estimado: {fmt(preview.summary?.compliance_pct,1)}%.</p>
                 {(preview.summary?.manual_resolved || 0) > 0 && (
@@ -643,7 +655,7 @@ export default function WeeklyClosure({ year, month, onOpenBacklog }) {
                   <div className="v2-table-wrap"><table>
                     <thead><tr><th>OT programada</th><th>Equipo</th><th>Plan</th><th>H-H</th><th>Estado en {previewMode === "api" ? "API" : "Excel"}</th><th>Estado aplicado</th><th>Coincidencia</th><th>Definir actividad</th><th>Comentario</th><th>Resultado</th></tr></thead>
                     <tbody>{(preview.rows||[]).map((row,i)=>(
-                      <tr key={i} style={row.finalizado === null && !row.anulado ? { background: "rgba(234, 179, 8, 0.12)" } : undefined}>
+                      <tr key={i} style={row.finalizado === null && !row.anulado && !row.excluida_operacion ? { background: "rgba(234, 179, 8, 0.12)" } : undefined}>
                         <td><b>{row.numero_ot || "SIN OT"}</b></td><td>{row.activo}</td><td>{row.plan}</td>
                         <td>{fmt(row.hh,2)}</td>
                         <td>{row.estado_excel || (row.estado_manual ? "No figura en la fuente" : "NO ENCONTRADA")}</td>
@@ -709,7 +721,9 @@ export default function WeeklyClosure({ year, month, onOpenBacklog }) {
                           ) : "—"}
                         </td>
                         <td>{
-                          row.anulado || manualResolutions[row.orden_mantenimiento_id]?.estado_manual === "ANULADA"
+                          row.excluida_operacion
+                            ? "EXCLUIDA · OPERACIÓN (GOOGLE SHEETS)"
+                            : row.anulado || manualResolutions[row.orden_mantenimiento_id]?.estado_manual === "ANULADA"
                             ? "ANULADA · NO VA A BACKLOG"
                             : row.finalizado === true
                               ? "FINALIZADA"
@@ -739,6 +753,7 @@ export default function WeeklyClosure({ year, month, onOpenBacklog }) {
               <summary>
                 Ver resultado guardado del cierre · {rows.length} actividades
                 {annulled ? ` · ${annulled} anulada(s)` : ""}
+                {excludedOperation ? ` · ${excludedOperation} excluidas por OPERACIÓN` : ""}
               </summary>
               <div className="v2-table-wrap">
                 <table>
@@ -755,7 +770,8 @@ export default function WeeklyClosure({ year, month, onOpenBacklog }) {
                         <td>{r.origen_backlog ? <Badge tone="backlog">BACKLOG</Badge> : <Badge>PMP DEL MES</Badge>}</td>
                         <td>
                           <b>{r.numero_ot || "SIN ASIGNAR"}</b>
-                          {!r.anulado && r.finalizado !== true && r.estado_cierre && (
+                          {!r.anulado && r.estado_cierre !== "EXCLUIDA_OPERACION"
+                            && r.finalizado !== true && r.estado_cierre && (
                             <button type="button" className="v2-backlog-link" onClick={() => onOpenBacklog?.(r.orden_mantenimiento_id)}>
                               Ver en Backlog
                             </button>
@@ -767,7 +783,9 @@ export default function WeeklyClosure({ year, month, onOpenBacklog }) {
                         <td><b>{fmt(r.hh_programadas, 1)}</b></td>
                         <td>{r.estado_cierre || "SIN VERIFICAR"}</td>
                         <td>
-                          {r.anulado ? (
+                          {r.estado_cierre === "EXCLUIDA_OPERACION" ? (
+                            <Badge>EXCLUIDA · OPERACIÓN</Badge>
+                          ) : r.anulado ? (
                             <Badge>ANULADA</Badge>
                           ) : r.finalizado === true ? (
                             <Badge tone="ok">FINALIZADA</Badge>
@@ -785,6 +803,12 @@ export default function WeeklyClosure({ year, month, onOpenBacklog }) {
                   </tbody>
                 </table>
               </div>
+              {excludedOperation > 0 && (
+                <div className="v2-closure-annulled-note">
+                  {excludedOperation} OT excluidas por OPERACIÓN según Google Sheets.
+                  No se consideran anuladas ni pendientes y no modifican la programación original.
+                </div>
+              )}
               {annulled > 0 && (
                 <div className="v2-closure-annulled-note">
                   {annulled} actividad(es) anulada(s) · {fmt(hhAnnulled, 1)} H-H retiradas de la base de cumplimiento y del backlog.
