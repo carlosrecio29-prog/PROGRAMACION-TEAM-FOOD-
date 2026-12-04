@@ -22,6 +22,12 @@ class _Conn:
     def __init__(self):
         self.queries = []
 
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
     def execute(self, sql, params):
         self.queries.append((str(sql), params))
         if "SELECT estado FROM programacion.cierre_mensual_v2" in str(sql):
