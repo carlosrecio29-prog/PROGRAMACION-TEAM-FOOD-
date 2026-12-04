@@ -38,8 +38,9 @@ jobs:
           python - <<'PY'
           import urllib.request,urllib.error,json
           root = "https://programacion-team-food.vercel.app"
-          for path in ["/api/health", "/api/v2/dashboard?year=2026&month=12",
-                       "/api/auth/session"]:
+          for path in ["/api/health?verify=1", "/api/v2/dashboard?year=2026&month=12",
+                       "/api/auth/session", "/api/v2/shifts",
+                       "/api/v2/import-maintenance", "/api/index.py"]:
               try:
                   with urllib.request.urlopen(root+path, timeout=25) as response:
                       data=response.read(3000).decode("utf-8","replace")
