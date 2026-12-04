@@ -274,9 +274,15 @@ def aggregate_progress(headers: list[dict[str, Any]], items: list[dict[str, Any]
         "weeks": weeks, "specialties": sorted(specialty_agg.values(), key=lambda x: x["especialidad"]),
         "weekly_totals": {
             **totals,
-            "progress_ot_pct": _pct(totals["finalized"], max(0, totals["programmed"] - totals["annulled"])),
+            "progress_ot_pct": _pct(
+                totals["finalized"],
+                max(0,totals["programmed"]-totals["annulled"]-totals["excluded_operation"])
+            ),
             "progress_hh_pct": _pct(
-                totals["hh_finalized"], max(0.0, totals["hh_programmed"] - totals["hh_annulled"])
+                totals["hh_finalized"], max(
+                    0.0,totals["hh_programmed"]-totals["hh_annulled"]
+                    -totals["hh_excluded_operation"]
+                )
             ),
         },
         "operational": operational_totals,
