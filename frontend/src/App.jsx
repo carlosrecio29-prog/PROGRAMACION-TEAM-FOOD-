@@ -18,6 +18,7 @@ import ProgressDashboard from "./components/ProgressDashboard";
 import AdvanceStops from "./components/AdvanceStops";
 import WeeklyProgramming from "./components/WeeklyProgramming";
 import MaintenanceBaseUpload from "./components/MaintenanceBaseUpload";
+import MonthlyOrdersSync from "./components/MonthlyOrdersSync";
 import TechnicianSchedule from "./components/TechnicianSchedule";
 import AccumulatedBacklog from "./components/AccumulatedBacklog";
 import OperationExclusions from "./components/OperationExclusions";
@@ -1915,6 +1916,15 @@ export default function App() {
             onChanged={refreshTechnicianData}
           />
         )}
+        {view === "monthlyOrders" && (
+          <MonthlyOrdersSync
+            year={year}
+            month={month}
+            accessRole={accessRole}
+            onOpenPmp={() => navigate("pmp")}
+            onChanged={refresh}
+          />
+        )}{" "}
         {view === "imports" && (
           <MaintenanceBaseUpload year={year} month={month} />
         )}
