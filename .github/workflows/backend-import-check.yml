@@ -15,7 +15,19 @@ jobs:
       - name: Comprobar sintaxis Python
         run: python -m compileall -q api backend
       - name: Instalar dependencias
-        run: pip install -r requirements.txt
+        run: |
+          # Instalar exactamente las dependencias declaradas en pyproject.toml.
+          # El proyecto incluye varios directorios y no es un wheel distribuible.
+          python - <<'PY'
+          import tomllib,sys,subprocess
+          with open("pyproject.toml","rb") as config:
+              dependencies=tomllib.load(config)["project"]["dependencies"]
+          subprocess.check_call([sys.executable,"-m","pip","install","--no-cache-dir",*dependencies])
+          import fastapi
+          print("FastAPI real:",fastapi.__version__)
+          assert fastapi.__version__=="0.118.3"
+          PY
+
       - name: Cargar FastAPI y rutas
         run: python -c "from api.index import app; print('API importada correctamente, rutas:', len(app.routes))"
 
