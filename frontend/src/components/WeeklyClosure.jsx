@@ -77,7 +77,9 @@ export default function WeeklyClosure({ year, month, onOpenBacklog }) {
   const [previewMode, setPreviewMode] = useState("excel");
   const [acceptMissing, setAcceptMissing] = useState(false);
   const [manualResolutions, setManualResolutions] = useState({});
-  const problemRows = (preview?.rows || []).filter(row => row.finalizado === null && !row.anulado);
+  const problemRows = (preview?.rows || []).filter(
+    row => row.finalizado === null && !row.anulado && !row.excluida_operacion
+  );
   const noOtRows = problemRows.filter(row => row.coincidencia === "SIN_NUMERO_OT");
   const missingReasons = ["NO_ENCONTRADA", "NO_ENCONTRADA_SIN_OT"];
   const missingRows = problemRows.filter(row => missingReasons.includes(row.coincidencia));
