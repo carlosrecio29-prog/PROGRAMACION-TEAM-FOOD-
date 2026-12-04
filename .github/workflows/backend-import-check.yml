@@ -1,0 +1,57 @@
+name: Verificar API Python
+on:
+  push:
+    branches:
+      - diagnostic/backend-import-500
+  pull_request:
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Comprobar sintaxis Python
+        run: python -m compileall -q api backend
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt
+      - name: Cargar FastAPI y rutas
+        run: python -c "from api.index import app; print('API importada correctamente, rutas:', len(app.routes))"
+
+      - name: Probar manejo de peticiones FastAPI
+        run: |
+          pip install httpx
+          python - <<'PY'
+          from fastapi.testclient import TestClient
+          from api.index import app
+          with TestClient(app, raise_server_exceptions=True) as client:
+              response=client.get("/api/auth/session")
+              print("auth",response.status_code,response.text[:240])
+              assert response.status_code == 200
+              response=client.get("/api/health")
+              print("health",response.status_code,response.text[:240])
+              assert response.status_code in (200,503)
+          PY
+      - name: Comprobar endpoints públicos en Vercel
+        run: |
+          python - <<'PY'
+          import urllib.request,urllib.error,json
+          root = "https://programacion-team-food.vercel.app"
+          for path in ["/api/health", "/api/v2/dashboard?year=2026&month=12",
+                       "/api/auth/session"]:
+              try:
+                  with urllib.request.urlopen(root+path, timeout=25) as response:
+                      data=response.read(3000).decode("utf-8","replace")
+                      print(path, "HTTP", response.status,
+                            "vercel-error:",response.headers.get("x-vercel-error"),
+                            "db:",json.loads(data).get("database") if data.startswith("{") else "-")
+              except urllib.error.HTTPError as ex:
+                  body=ex.read(2000).decode("utf-8","replace")
+                  safe=body if "FUNCTION_INVOCATION" in body else body[:50]
+                  print(path, "HTTP", ex.code,
+                        "vercel-error:",ex.headers.get("x-vercel-error"),
+                        "body-class:",safe[:250])
+              except Exception as ex:
+                  print(path, type(ex).__name__, str(ex)[:180])
+          PY
