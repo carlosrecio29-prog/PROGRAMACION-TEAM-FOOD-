@@ -136,7 +136,9 @@ def _effective_closure_state(
     """La decisión manual prevalece; conservar la evidencia del Excel por separado."""
     excel_state = normalize_text(matched.get("estado")) if matched else ""
     excel_reason = "ESTADO_VACIO" if matched and not excel_state else match_reason
-    if not saved_manual:
+    if not saved_manual or excel_state == "EXCLUIDA_OPERACION":
+        # Authoritative Google Sheets classification always overrides any
+        # stale maintenance status manually saved before the reclassification.
         return {
             "matched": matched, "state": excel_state, "reason": excel_reason,
             "excel_state": excel_state, "excel_reason": excel_reason,
