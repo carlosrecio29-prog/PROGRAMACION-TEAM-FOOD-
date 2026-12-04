@@ -132,7 +132,8 @@ export default function MonthlyOrdersSync({
       setRequestId(queued.solicitud_id);
       setMessage(
         `Solicitud #${queued.solicitud_id} registrada para ${MONTHS[month - 1]} ${year}. ` +
-        "Google Apps Script debe leer BASE DE DATOS y enviar las OT a CEK Global MTTO."
+        (queued.mensaje ||
+          "Google Apps Script debe leer BASE DE DATOS y enviar las OT a CEK Global MTTO.")
       );
     } catch (cause) {
       setError(cause?.message || "No se pudo solicitar la carga de órdenes.");
@@ -142,6 +143,10 @@ export default function MonthlyOrdersSync({
   }
 
   const last = status?.ultima;
+  const sourcePreview = status?.fuente_resumen_preflight || {};
+  const verifiedSourceRows = Number(sourcePreview.filas || 0);
+  const verifiedUniqueOrders = Number(sourcePreview.unicas || 0);
+  const verifiedOperations = Number(sourcePreview.operaciones || 0);
   const received = Number(last?.ots_validas || 0);
   const newOrders = Number(last?.ots_nuevas ?? last?.resumen?.nuevas ?? 0);
   const visiblePmp = Number(dashboard?.summary?.registros_pmp || 0);
@@ -184,9 +189,17 @@ export default function MonthlyOrdersSync({
 
       {requestId && (
         <div className="v2-warning" role="status">
-          Solicitud #{requestId} en proceso para {period}. Apps Script revisa la
-          cola aproximadamente cada cinco minutos. No vuelvas a pulsar el botón:
-          aquí aparecerá el resultado cuando se complete.
+          Solicitud #{requestId} pendiente de procesar para {period}. Apps Script
+          revisa la cola aproximadamente cada cinco minutos. No vuelvas a
+          pulsar el botón: aquí aparecerá el resultado cuando se complete.
+          {status && !status.agente_activo && (
+            <span>
+              {" "}El agente no ha comunicado actividad reciente. Para procesar
+              esta solicitud, abre Apps Script y ejecuta
+              {" "}<strong>cekAtenderSolicitudes</strong> una vez.
+              No borres ni recrees la programación ni los activadores.
+            </span>
+          )}
         </div>
       )}
       {message && <div className="v2-success" role="status">{message}</div>}
@@ -194,15 +207,31 @@ export default function MonthlyOrdersSync({
 
       {status && !status.agente_activo && !requestId && (
         <p className="v2-warning">
-          El agente de Google no ha comunicado actividad reciente. Revisa
-          los activadores de Apps Script antes de solicitar una nueva carga.
+          Google Apps Script no ha comunicado actividad reciente.
+          {status.agente_ultimo_contacto && (
+            <> Último contacto: {formattedDate(status.agente_ultimo_contacto)}.</>
+          )}
+          {" "}Puedes dejar la carga en cola si la fuente está verificada.
+          Para procesarla, revisa los activadores de Apps Script o ejecuta
+          <strong> cekAtenderSolicitudes</strong> una vez desde el editor.
         </p>
+      )}
+      {status?.fuente_verificada && verifiedSourceRows > 0 && (
+        <div className="v2-success" role="status" style={{ marginTop: 12 }}>
+          <strong>BASE DE DATOS verificada:</strong>{" "}
+          {count(verifiedSourceRows)} filas ·
+          {" "}{count(verifiedUniqueOrders)} OT únicas ·
+          {" "}{count(verifiedOperations)} registros OPERACIÓN.
+          {" "}Esta verificación es más reciente que la última sincronización
+          completada cuando las cantidades no coinciden. Las OT aún no se han
+          incorporado al PMP hasta finalizar una nueva solicitud.
+        </div>
       )}
 
       <div className="v2-program-review-actions" style={{ marginTop: 16, flexWrap: "wrap" }}>
         <div className="v2-panel" style={{ minWidth: 190, flex: "1 1 190px", margin: 0 }}>
-          <span className="v2-kicker">ÚLTIMA CARGA DEL MES</span>
-          <h3>{loading ? "…" : count(received)} OT verificadas</h3>
+          <span className="v2-kicker">ÚLTIMA SINCRONIZACIÓN COMPLETADA</span>
+          <h3>{loading ? "…" : count(received)} OT procesadas</h3>
           <small>{formattedDate(last?.terminado_en)}</small>
         </div>
         <div className="v2-panel" style={{ minWidth: 190, flex: "1 1 190px", margin: 0 }}>
