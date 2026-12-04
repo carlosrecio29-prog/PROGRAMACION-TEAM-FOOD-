@@ -435,10 +435,15 @@ def queue_manual_sheet_sync(year: int, month: int) -> dict[str, Any]:
         if closure is not None and str(closure).upper() != "ABIERTO":
             raise SheetSyncError("El mes está cerrado. No se alterarán sus datos históricos.")
         agent = _agent_state(conn, period)
-        if not agent.get("agente_activo") or not agent.get("fuente_verificada"):
+        # Do not reject a legitimate monthly load only because a five-minute
+        # Apps Script trigger skipped a heartbeat. A verified BASE DE DATOS
+        # snapshot is valid for 36 hours; the queue is durable and protected
+        # by the admin session. A disconnected agent cannot complete the job
+        # until its timer or a manual cekAtenderSolicitudes run resumes.
+        if not agent.get("fuente_verificada"):
             raise SheetSyncError(
-                "El agente de Google Apps Script no está activo o no verificó BASE DE DATOS. "
-                "Ejecuta cekActivarSincronizacion en el editor de Apps Script."
+                "Google Apps Script aún no verificó BASE DE DATOS para este período. "
+                "Ejecuta cekVerificarServidor desde Apps Script antes de cargar."
             )
         request_id = conn.execute(text("""
           INSERT INTO programacion.google_sheet_sync_request_v2(periodo,estado)
@@ -450,7 +455,14 @@ def queue_manual_sheet_sync(year: int, month: int) -> dict[str, Any]:
     return {
         "ok": True, "estado": "PENDIENTE", "solicitud_id": int(request_id),
         "periodo": str(period),
-        "mensaje": "Solicitud enviada. Apps Script la procesará en su siguiente revisión (aprox. 5 minutos).",
+        "agente_activo": bool(agent.get("agente_activo")),
+        "mensaje": (
+            "Solicitud guardada en cola. El agente no ha dado señales recientes: "
+            "si no la procesa en su siguiente ejecución, abre Apps Script y "
+            "ejecuta cekAtenderSolicitudes una vez."
+            if not agent.get("agente_activo")
+            else "Solicitud registrada. Apps Script la procesará en su siguiente revisión."
+        ),
     }
 
 
@@ -1349,6 +1361,8 @@ def sync_status(year: int, month: int) -> dict[str, Any]:
       "agente_activo": bool(agent.get("agente_activo")),
       "fuente_verificada": bool(agent.get("fuente_verificada")),
       "agente_ultimo_contacto": agent.get("ultimo_contacto"),
+      "fuente_ultimo_preflight": agent.get("ultimo_preflight"),
+      "fuente_resumen_preflight": agent.get("preflight_resumen") or {},
       "ultima_solicitud": dict(request) if request else None,
       "origen": "BASE DE DATOS · Google Apps Script PUSH",
       "horario": "≈06:00 America/Bogota + solicitudes cada 5 minutos",
