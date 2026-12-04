@@ -10,6 +10,8 @@ VALID_BACKLOG_STATES = {
     "PENDIENTE_DISPONIBLE",
     "PENDIENTE_PROGRAMADA",
     "FINALIZADA",
+    "ANULADA",
+    "EXCLUIDA_OPERACION",
 }
 
 
@@ -33,7 +35,7 @@ def _build_backlog_filters(
         clauses.append("b.estado_seguimiento=:state")
         params["state"] = normalized_state
     else:
-        clauses.append("b.estado_seguimiento<>'FINALIZADA'")
+        clauses.append("b.estado_seguimiento IN ('PENDIENTE_DISPONIBLE','PENDIENTE_PROGRAMADA')")
     if order_id is not None:
         clauses.append("b.orden_mantenimiento_id=:order_id")
         params["order_id"] = order_id
@@ -86,11 +88,11 @@ def get_accumulated_backlog(
               count(*) AS movidas,
               count(*) FILTER (WHERE b.estado_seguimiento='FINALIZADA') AS finalizadas_por_ingeniero,
               count(*) FILTER (
-                WHERE b.estado_seguimiento<>'FINALIZADA'
+                WHERE b.estado_seguimiento IN ('PENDIENTE_DISPONIBLE','PENDIENTE_PROGRAMADA')
                   AND COALESCE(p.es_operacion,false)=false
               ) AS pendientes_activas,
               count(*) FILTER (
-                WHERE b.estado_seguimiento<>'FINALIZADA'
+                WHERE b.estado_seguimiento IN ('PENDIENTE_DISPONIBLE','PENDIENTE_PROGRAMADA')
                   AND upper(COALESCE(b.motivo,'')) LIKE 'ARRASTRE INICIAL%'
                   AND COALESCE(p.es_operacion,false)=false
               ) AS carga_inicial,
@@ -98,13 +100,13 @@ def get_accumulated_backlog(
                 COALESCE(o.tiempo_planeado_min,p.tiempo_ejecucion_min)/60.0
                 * p.numero_personas_efectivo
               ) FILTER (
-                WHERE b.estado_seguimiento<>'FINALIZADA'
+                WHERE b.estado_seguimiento IN ('PENDIENTE_DISPONIBLE','PENDIENTE_PROGRAMADA')
                   AND COALESCE(p.es_operacion,false)=false
                   AND p.numero_personas_efectivo IS NOT NULL
                   AND COALESCE(o.tiempo_planeado_min,p.tiempo_ejecucion_min) IS NOT NULL
               ),0),2) AS hh_backlog_activo,
               count(*) FILTER (
-                WHERE b.estado_seguimiento<>'FINALIZADA'
+                WHERE b.estado_seguimiento IN ('PENDIENTE_DISPONIBLE','PENDIENTE_PROGRAMADA')
                   AND COALESCE(p.es_operacion,false)=false
                   AND (
                     p.numero_personas_efectivo IS NULL
