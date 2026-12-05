@@ -840,8 +840,9 @@ def sync_month(*, year: int, month: int, trigger: str,
             # exceeded the Vercel function timeout for a full monthly import.
             required_assets: dict[str, dict[str, Any]] = {}
             for ot, item in states.items():
+                plan = _lookup_plan(plans,item["plan"])
                 if (item["operation"] or item["source_year"] != year
-                        or previous.get(ot) or not _lookup_plan(plans,item["plan"])):
+                        or previous.get(ot) or not plan or plan["es_operacion"]):
                     continue
                 code = _norm(item["asset"])
                 if code.startswith("BA-") and code not in assets:
