@@ -57,6 +57,12 @@ def _minutes(value: Any) -> Decimal | None:
         return None
 
 
+def _chunks(items: list[dict[str, Any]], size: int):
+    """Bound SQL JSONB batches; keep all statements in the same transaction."""
+    for start in range(0, len(items), size):
+        yield items[start:start + size]
+
+
 def _parse_rows(values: list[list[Any]], period: date) -> tuple[dict[str, dict[str, Any]], list[str], dict[str, int]]:
     if not values: raise SheetSyncError("BASE DE DATOS no contiene encabezados.")
     head = {_norm(name): idx for idx, name in enumerate(values[0])}
@@ -972,6 +978,48 @@ def sync_month(*, year: int, month: int, trigger: str,
                     "row": item["row"], "run": run_id,
                 })
 
+            # Bulk insert all new OT within this transaction. If any statement
+            # fails, PostgreSQL rolls back *everything* including the run.
+            for group in _chunks(new_orders, 400):
+                inserted = conn.execute(text("""
+                    INSERT INTO programacion.orden_mantenimiento(
+                      source_key,periodo,numero_ot,activo_id,plan_trabajo_id,
+                      plan_clave_software,titulo,especialidad,orden_tipo,
+                      tiempo_planeado_min,estado,fila_origen)
+                    SELECT s.key,CAST(s.period AS date),s.ot,s.asset_id,s.plan_id,
+                           s.plan,s.title,s.spec,s.kind,s.minutes,s.state,s.row
+                    FROM jsonb_to_recordset(CAST(:payload AS jsonb))
+                      AS s(key text,period text,ot text,asset_id bigint,
+                           plan_id bigint,plan text,title text,spec text,
+                           kind text,minutes numeric,state text,row integer)
+                    ON CONFLICT (source_key) DO NOTHING
+                    RETURNING id,numero_ot
+                """), {"payload": json.dumps(group,ensure_ascii=False)}).mappings().all()
+                for row in inserted:
+                    ot = _norm(row["numero_ot"])
+                    counts["nuevas"] += 1
+                    source_changes.append({
+                        "run": run_id, "period": str(period), "ot": ot,
+                        "order_id": int(row["id"]), "action": "NUEVA_OT",
+                        "before": None, "after": states[ot]["estado"],
+                    })
+
+            # The current source is authoritative for OPERACIÓN. Record its
+            # exclusions in bulk, never creating them as maintenance OT.
+            for group in _chunks(operation_details, 400):
+                conn.execute(text("""
+                    INSERT INTO programacion.operacion_exclusion_detalle_v2(
+                      periodo,fila_origen,numero_ot,activo_codigo,
+                      plan_clave_software,titulo,especialidad,estado,
+                      tiempo_planeado_min,plan_trabajo_id,motivo,origen)
+                    SELECT CAST(s.period AS date),s.row,s.ot,s.asset,
+                           s.plan,s.title,s.spec,s.state,s.minutes,s.plan_id,
+                           'OPERACION','GOOGLE_SHEETS_BASE_SYNC'
+                    FROM jsonb_to_recordset(CAST(:payload AS jsonb))
+                      AS s(period text,row integer,ot text,asset text,plan text,
+                           title text,spec text,state text,minutes numeric,plan_id bigint)
+                """), {"payload": json.dumps(group,ensure_ascii=False)})
+
             # Alta y actualización de fotografías en lotes: no realizar miles
             # de viajes SQL por cada consulta diaria de BASE DE DATOS.
             for offset in range(0, len(observations), 500):
@@ -1005,15 +1053,22 @@ def sync_month(*, year: int, month: int, trigger: str,
                          before text,after text)
                 """), {"payload": json.dumps(source_changes[offset:offset+500])})
 
-            # Actualizar el contador por plan sin borrar detalles históricos.
-            for (plan, spec), quantity in group_ops.items():
+            # Update operation totals using one upsert for all plan groups.
+            operation_totals = [
+                {"plan": plan, "spec": spec, "quantity": quantity}
+                for (plan,spec), quantity in group_ops.items()
+            ]
+            for group in _chunks(operation_totals, 400):
                 conn.execute(text("""
                   INSERT INTO programacion.operacion_exclusion_periodo_v2(
                     periodo,plan_clave_software,especialidad,cantidad,motivo,origen)
-                  VALUES (:period,:plan,:spec,:quantity,'OPERACION','GOOGLE_SHEETS_BASE_SYNC')
+                  SELECT :period,s.plan,s.spec,s.quantity,'OPERACION',
+                         'GOOGLE_SHEETS_BASE_SYNC'
+                  FROM jsonb_to_recordset(CAST(:payload AS jsonb))
+                    AS s(plan text,spec text,quantity integer)
                   ON CONFLICT(periodo,plan_clave_software,especialidad)
                   DO UPDATE SET cantidad=EXCLUDED.cantidad,actualizado_en=now()
-                """), {"period": period, "plan": plan, "spec": spec, "quantity": quantity})
+                """), {"period": period, "payload": json.dumps(group,ensure_ascii=False)})
             weekly_count = _week_snapshots(conn,period,today,states,trigger,historical)
             counts["seguimientos"] = weekly_count
             counts["historicos_recibidos"] = len(historical)
