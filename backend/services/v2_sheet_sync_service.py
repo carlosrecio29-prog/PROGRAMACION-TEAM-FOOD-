@@ -829,8 +829,43 @@ def sync_month(*, year: int, month: int, trigger: str,
                     WHERE periodo=:period
                 """), {"period": period}).scalars()
             }
+            # Pre-create missing BA- assets using one set-based statement.
+            # The old per-OT INSERT did hundreds of database round-trips and
+            # exceeded the Vercel function timeout for a full monthly import.
+            required_assets: dict[str, dict[str, Any]] = {}
+            for ot, item in states.items():
+                if (item["operation"] or item["source_year"] != year
+                        or previous.get(ot) or not _lookup_plan(plans,item["plan"])):
+                    continue
+                code = _norm(item["asset"])
+                if code.startswith("BA-") and code not in assets:
+                    required_assets.setdefault(code, {
+                        "code": item["asset"],
+                        "description": item["asset_description"],
+                        "criticality": (item["criticidad"]
+                                        if item["criticidad"] in ("A","B","C") else None),
+                        "row": item["row"],
+                    })
+            if required_assets:
+                for group in _chunks(list(required_assets.values()), 500):
+                    conn.execute(text("""
+                      INSERT INTO programacion.activo(
+                        codigo,descripcion,criticidad,habilitado,fila_origen)
+                      SELECT s.code,s.description,s.criticality,true,s.row
+                      FROM jsonb_to_recordset(CAST(:payload AS jsonb))
+                        AS s(code text,description text,criticality varchar,row integer)
+                      ON CONFLICT (codigo) DO NOTHING
+                    """), {"payload": json.dumps(group,ensure_ascii=False)})
+                for row in conn.execute(text("""
+                    SELECT id,codigo FROM programacion.activo
+                    WHERE upper(btrim(codigo)) = ANY(CAST(:codes AS text[]))
+                """), {"codes": list(required_assets)}).mappings():
+                    assets[_norm(row["codigo"])] = int(row["id"])
+
             observations: list[dict[str, Any]] = []
             source_changes: list[dict[str, Any]] = []
+            new_orders: list[dict[str, Any]] = []
+            operation_details: list[dict[str, Any]] = []
             for ot, item in states.items():
                 found = previous.get(ot, [])
                 order = next((x for x in found if x["periodo"] == period), None) or (found[0] if found else None)
@@ -840,16 +875,14 @@ def sync_month(*, year: int, month: int, trigger: str,
                     group_ops[(item["plan"], item["spec"])] += 1
                     # Excluidas: no crear PMP ni afectar los indicadores de cumplimiento.
                     if ot not in existing_operations:
-                        conn.execute(text("""
-                          INSERT INTO programacion.operacion_exclusion_detalle_v2(
-                            periodo,fila_origen,numero_ot,activo_codigo,plan_clave_software,
-                            titulo,especialidad,estado,tiempo_planeado_min,plan_trabajo_id,motivo,origen)
-                          VALUES (:period,:row,:ot,:asset,:plan,:title,:spec,:state,:minutes,:plan_id,
-                                  'OPERACION','GOOGLE_SHEETS_BASE_SYNC')
-                        """), {"period": period, "row": item["row"], "ot": ot, "asset": item["asset"],
-                                "plan": item["plan"], "title": item["title"], "spec": item["spec"],
-                                "state": item["estado"], "minutes": item["minutes"],
-                                "plan_id": plan["id"] if plan else None})
+                        operation_details.append({
+                            "period": str(period), "row": item["row"],
+                            "ot": ot, "asset": item["asset"], "plan": item["plan"],
+                            "title": item["title"], "spec": item["spec"],
+                            "state": item["estado"],
+                            "minutes": str(item["minutes"]) if item["minutes"] is not None else None,
+                            "plan_id": plan["id"] if plan else None,
+                        })
                 elif order is None:
                     if item["source_year"] != year:
                         warnings.append(f"{ot}: orden heredada sin registro previo; requiere revisión manual")
@@ -859,41 +892,19 @@ def sync_month(*, year: int, month: int, trigger: str,
                         counts["conflictos"] += 1
                     else:
                         asset_id = assets.get(_norm(item["asset"]))
-                        if asset_id is None and _norm(item["asset"]).startswith("BA-"):
-                            asset_id = conn.execute(text("""
-                              INSERT INTO programacion.activo(
-                                codigo,descripcion,criticidad,habilitado,fila_origen)
-                              VALUES (:code,:description,:criticality,true,:row)
-                              ON CONFLICT (codigo) DO UPDATE SET codigo=EXCLUDED.codigo
-                              RETURNING id
-                            """), {
-                                "code": item["asset"], "description": item["asset_description"],
-                                "criticality": item["criticidad"] if item["criticidad"] in ("A","B","C") else None,
-                                "row": item["row"],
-                            }).scalar_one()
-                            assets[_norm(item["asset"])] = asset_id
                         if asset_id is None:
                             warnings.append(f"{ot}: código de equipo inválido; requiere revisión")
                             counts["conflictos"] += 1
                         else:
                             key = hashlib.sha256(f"{period.isoformat()}|OT|{ot}|1".encode()).hexdigest()
-                            order_id = conn.execute(text("""
-                              INSERT INTO programacion.orden_mantenimiento(
-                                source_key,periodo,numero_ot,activo_id,plan_trabajo_id,plan_clave_software,
-                                titulo,especialidad,orden_tipo,tiempo_planeado_min,estado,fila_origen)
-                              VALUES (:key,:period,:ot,:asset_id,:plan_id,:plan,:title,:spec,
-                                      :kind,:minutes,:state,:row)
-                              ON CONFLICT (source_key) DO NOTHING RETURNING id
-                            """), {
-                                "key": key, "period": period, "ot": ot, "asset_id": asset_id,
+                            new_orders.append({
+                                "key": key, "period": str(period), "ot": ot, "asset_id": asset_id,
                                 "plan_id": plan["id"], "plan": item["plan"], "title": item["title"],
                                 "spec": item["spec"], "kind": plan["orden_tipo"] or "PREV",
-                                "minutes": item["minutes"], "state": "ABIERTO" if item["estado"] == "PENDIENTE" else item["estado"],
+                                "minutes": str(item["minutes"]) if item["minutes"] is not None else None,
+                                "state": "ABIERTO" if item["estado"] == "PENDIENTE" else item["estado"],
                                 "row": item["row"],
-                            }).scalar()
-                            if order_id:
-                                counts["nuevas"] += 1
-                                _write_change(conn,run_id,period,item,"NUEVA_OT",int(order_id),after=item["estado"])
+                            })
                 else:
                     if item["spec"] != order["especialidad"]:
                         warnings.append(f"{ot}: especialidad diferente; se conservó el maestro")
