@@ -10,6 +10,9 @@ class Result:
     def __init__(self, values=None):
         self.values = values if values is not None else []
 
+    def __iter__(self):
+        return iter(self.values)
+
     def mappings(self):
         return self
 
