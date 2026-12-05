@@ -48,7 +48,7 @@ jobs:
       - name: Pruebas de solicitudes mensuales con agente en pausa
         run: |
           pip install pytest
-          pytest -q tests/test_sheet_sync_queue_stale_agent.py
+          pytest -q tests/test_sheet_sync_queue_stale_agent.py tests/test_sheet_sync_bulk_timeout.py
       - name: Comprobar endpoints públicos en Vercel
         run: |
           python - <<'PY'
