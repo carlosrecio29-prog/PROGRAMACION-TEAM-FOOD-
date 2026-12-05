@@ -49,7 +49,7 @@ class FakeConnection:
             return Result()
         if "INSERT INTO programacion.google_sheet_sync_run_v2(periodo,origen,estado)" in sql:
             return Result([81])
-        if "SELECT id,codigo FROM programacion.activo\n" in sql:
+        if "SELECT id,codigo FROM programacion.activo" in sql and "WHERE upper" not in sql:
             return Result([{"id": 1, "codigo": "BA-EXIST-01"}])
         if "SELECT id,grupo,plan_trabajo" in sql:
             return Result([{
