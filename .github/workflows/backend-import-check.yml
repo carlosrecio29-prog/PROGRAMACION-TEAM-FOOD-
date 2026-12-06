@@ -49,6 +49,25 @@ jobs:
         run: |
           pip install pytest
           pytest -q tests/test_sheet_sync_queue_stale_agent.py tests/test_sheet_sync_bulk_timeout.py
+      - name: Verificar Excel de semana 1 de diciembre
+        run: pytest -q tests/test_weekly_excel_december.py
+      - name: Diagnosticar exportación real de diciembre en Vercel
+        run: |
+          python - <<'PY'
+          import urllib.request,urllib.error
+          root="https://programacion-team-food.vercel.app"
+          for id in (70,71):
+              for ext in ("pdf","xlsx"):
+                  url=f"{root}/api/v2/programming/{id}/export.{ext}"
+                  try:
+                      with urllib.request.urlopen(url,timeout=28) as r:
+                          body=r.read()
+                          print(f"EXPORT {id} {ext}: HTTP {r.status}, bytes {len(body)}, magic {body[:5]!r}")
+                  except urllib.error.HTTPError as e:
+                      print(f"EXPORT {id} {ext}: HTTP {e.code}, response {e.read(200)[:160]!r}")
+                  except Exception as e:
+                      print(f"EXPORT {id} {ext}: {type(e).__name__} {str(e)[:180]}")
+          PY
       - name: Comprobar endpoints públicos en Vercel
         run: |
           python - <<'PY'
