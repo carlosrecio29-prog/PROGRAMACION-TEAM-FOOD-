@@ -911,7 +911,14 @@ def export_weekly_excel(programming_id:int)->tuple[bytes,str]:
     try:
         logo_path=Path(__file__).resolve().parents[1]/"assets"/"team_foods_logo.b64"
         logo_bytes=base64.b64decode(logo_path.read_text(encoding="utf-8").strip())
-        logo_stream=BytesIO(logo_bytes)
+        # La imagen corporativa del repositorio es WebP. openpyxl no admite
+        # adjuntos .webp al guardar el XLSX (KeyError: '.webp'). Convertirla
+        # en memoria a PNG mantiene la apariencia y crea un Excel válido.
+        from PIL import Image as PILImage
+        with PILImage.open(BytesIO(logo_bytes)) as source_logo:
+            logo_stream=BytesIO()
+            source_logo.convert("RGBA").save(logo_stream,format="PNG")
+        logo_stream.seek(0)
         logo=XLImage(logo_stream)
         logo.width=165
         logo.height=64
