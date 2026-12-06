@@ -1,6 +1,7 @@
 """Regresión: Excel semanal diciembre 2026 usa el mismo PMP que el PDF."""
 from datetime import date
 from io import BytesIO
+from zipfile import ZipFile
 
 import pytest
 from openpyxl import load_workbook
@@ -49,6 +50,11 @@ def test_week_one_december_xlsx_opens_without_errors(monkeypatch, specialty, cou
     data,filename = svc.export_weekly_excel(70 if specialty=="MEC" else 71)
     assert data[:2] == b"PK"
     assert filename == f"programacion_{specialty}_semana_1.xlsx"
+    with ZipFile(BytesIO(data)) as archive:
+        images = [name for name in archive.namelist() if name.startswith("xl/media/")]
+        assert images, "El Excel debe conservar el logo corporativo"
+        assert all(name.lower().endswith(".png") for name in images)
+        assert all(not name.lower().endswith(".webp") for name in images)
     book = load_workbook(BytesIO(data),read_only=False)
     sheet = book.active
     assert sheet["A15"].value == "OT"
