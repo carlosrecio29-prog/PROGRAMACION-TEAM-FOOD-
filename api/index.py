@@ -44,6 +44,10 @@ from backend.services.v2_programming_runtime import (
     V2ProgrammingError, get_week_programming, save_week_programming,
     export_weekly_excel, export_weekly_pdf,
 )
+from backend.services.v2_coordinator_service import (
+    CoordinatorError, get_area_coordinator_config, save_area_coordinator,
+    create_coordinator, export_coordinator_week_excel,
+)
 from backend.services.v2_closure_service import (
     V2ClosureError, get_week_closure, close_week_from_calendar, preview_week_closure,
     preview_week_closure_from_api, close_week_from_api,
@@ -694,6 +698,65 @@ async def v2_close_week_file(
         raise HTTPException(422,str(exc)) from exc
     except SQLAlchemyError as exc:
         raise HTTPException(503,"La base V2 no tiene aplicada la migración activa de cierre/backlog") from exc
+
+class AreaCoordinatorAssignment(BaseModel):
+    coordinador_id:int|None=Field(default=None,ge=1)
+
+
+class CoordinatorCreate(BaseModel):
+    nombre:str=Field(min_length=2,max_length=100)
+
+
+@app.get("/api/v2/area-coordinators")
+def v2_area_coordinators():
+    try:
+        return get_area_coordinator_config()
+    except SQLAlchemyError as exc:
+        raise HTTPException(503,"No se pudieron consultar las áreas y coordinadores.") from exc
+
+
+@app.patch("/api/v2/area-coordinators/{area_code}")
+def v2_assign_area_coordinator(request:Request,area_code:str,body:AreaCoordinatorAssignment):
+    if not request_is_admin(request):
+        raise HTTPException(403,"Solo el administrador puede cambiar responsables de área.")
+    try:
+        return save_area_coordinator(area_code,body.coordinador_id)
+    except CoordinatorError as exc:
+        raise HTTPException(422,str(exc)) from exc
+    except SQLAlchemyError as exc:
+        raise HTTPException(503,"No se pudo guardar el responsable del área.") from exc
+
+
+@app.post("/api/v2/area-coordinators/new-coordinator")
+def v2_add_coordinator(request:Request,body:CoordinatorCreate):
+    if not request_is_admin(request):
+        raise HTTPException(403,"Solo el administrador puede añadir coordinadores.")
+    try:
+        return create_coordinator(body.nombre)
+    except CoordinatorError as exc:
+        raise HTTPException(422,str(exc)) from exc
+    except SQLAlchemyError as exc:
+        raise HTTPException(503,"No se pudo registrar el coordinador.") from exc
+
+
+@app.get("/api/v2/coordinator-programming/export.xlsx")
+def v2_export_programming_by_coordinator(date_from:date,date_to:date):
+    try:
+        content,filename=export_coordinator_week_excel(date_from,date_to)
+        return StreamingResponse(
+            iter([content]),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={
+                "Content-Disposition":f'attachment; filename="{filename}"',
+                "Cache-Control":"no-store",
+            },
+        )
+    except CoordinatorError as exc:
+        raise HTTPException(422,str(exc)) from exc
+    except SQLAlchemyError as exc:
+        logging.exception("Error al generar programación por coordinador")
+        raise HTTPException(503,"No fue posible consultar las programaciones o los coordinadores.") from exc
+
 
 @app.get("/api/v2/programming/{programming_id}/export.xlsx")
 def v2_export_programming_xlsx(programming_id:int):
