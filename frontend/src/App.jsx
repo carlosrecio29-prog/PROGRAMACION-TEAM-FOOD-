@@ -20,6 +20,7 @@ import WeeklyProgramming from "./components/WeeklyProgramming";
 import MaintenanceBaseUpload from "./components/MaintenanceBaseUpload";
 import MonthlyOrdersSync from "./components/MonthlyOrdersSync";
 import TechnicianSchedule from "./components/TechnicianSchedule";
+import AreaCoordinators from "./components/AreaCoordinators";
 import AccumulatedBacklog from "./components/AccumulatedBacklog";
 import OperationExclusions from "./components/OperationExclusions";
 import MonthlyClose from "./components/MonthlyClose";
@@ -1915,6 +1916,9 @@ export default function App() {
             revision={technicianRevision}
             onChanged={refreshTechnicianData}
           />
+        )}
+        {view === "coordinators" && (
+          <AreaCoordinators accessRole={accessRole} />
         )}
         {view === "monthlyOrders" && (
           <MonthlyOrdersSync
