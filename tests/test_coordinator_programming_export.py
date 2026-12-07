@@ -82,8 +82,8 @@ def test_consolidated_excel_has_coordinator_tabs_and_all_specialties(monkeypatch
         "RESUMEN","BENJAMIN DE JESUS","JESID OLMOS",
         "JULIO MEJIA","POR DEFINIR",
     ]
-    assert wb["RESUMEN"]["G12"].value == 5
-    assert wb["RESUMEN"]["H12"].value == 16
+    assert wb["RESUMEN"]["G11"].value == 5
+    assert wb["RESUMEN"]["H11"].value == 16
     assert wb["BENJAMIN DE JESUS"]["A16"].value=="OT-11-26"
     assert wb["BENJAMIN DE JESUS"]["M16"].value=="MECÁNICA"
     assert wb["BENJAMIN DE JESUS"]["M17"].value=="ELÉCTRICA"
