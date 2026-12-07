@@ -16,6 +16,7 @@ export const VIEW_META = {
   backlog: ["Backlog acumulado", "OT pendientes conservadas hasta confirmar su finalización."],
   pending: ["Completar datos", "Completa sólo los datos que faltan en los planes del periodo."],
   technicians: ["Programación de técnicos", "Programa turnos, ausencias y disponibilidad mensual del personal."],
+  coordinators: ["Coordinadores por área", "Asigna responsables a cada área para el Excel semanal consolidado."],
   monthlyOrders: ["Cargar órdenes del mes", "Vincula las OT de Google Sheets BASE DE DATOS con el PMP del mes seleccionado."],
   imports: ["Actualizar base", "Carga los Excel del software de mantenimiento en un único lugar."],
 };
@@ -25,6 +26,7 @@ export const NAV_GROUPS = [
   { label: "Planificación", items: [
     { id: "advanceStops", label: "Preparación de paradas", code: "PA" },
     { id: "technicians", label: "Programación de técnicos", code: "TE", indicator: "technicians" },
+    { id: "coordinators", label: "Coordinadores por área", code: "CO" },
     { id: "programming", label: "Programación semanal", code: "PS" },
     { id: "pmp", label: "PMP del mes", code: "PM" },
     { id: "operationExclusions", label: "Actividades excluidas", code: "OP" },

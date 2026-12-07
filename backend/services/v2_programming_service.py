@@ -812,7 +812,9 @@ def _report_data(programming_id:int)->tuple[dict[str,Any],list[dict[str,Any]]]:
     return header,rows
 
 
-def export_weekly_excel(programming_id:int)->tuple[bytes,str]:
+def _add_weekly_excel_sheet(wb,header:dict,rows:list[dict],*,
+                            sheet_name:str|None=None,coordinator_name:str|None=None):
+    """Dibuja una hoja Excel, compartida por formato especialidad/coordinador."""
     import base64
     from pathlib import Path
 
@@ -820,8 +822,6 @@ def export_weekly_excel(programming_id:int)->tuple[bytes,str]:
     from openpyxl.drawing.image import Image as XLImage
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
     from openpyxl.utils import get_column_letter
-
-    header,rows=_report_data(programming_id)
 
     week_start=header["semana_inicio"]
     first_day=week_start.replace(day=1)
@@ -834,9 +834,9 @@ def export_weekly_excel(programming_id:int)->tuple[bytes,str]:
     week_label=f"SEMANA {week_number}" if week_number is not None else "TRANSICIÓN"
     specialty_code=str(header["especialidad"] or "").upper()
 
-    wb=Workbook()
-    ws=wb.active
-    ws.title=(f"{specialty_code} - {week_label.title()}")[:31]
+    ws=wb.create_sheet()
+    ws.title=(sheet_name or f"{specialty_code} - {week_label.title()}")[:31]
+    right_edge="M" if coordinator_name else "L"
     ws.sheet_view.showGridLines=False
     ws.freeze_panes="A16"
     ws.sheet_properties.tabColor="009B5A"
@@ -877,7 +877,8 @@ def export_weekly_excel(programming_id:int)->tuple[bytes,str]:
 
     # Cabecera corporativa.
     ws.merge_cells("C1:I2")
-    ws["C1"]=f"PROGRAMACIÓN SEMANAL DE MANTENIMIENTO · {week_label}"
+    ws["C1"]=(f"PROGRAMACIÓN SEMANAL POR COORDINADOR · {week_label}"
+              if coordinator_name else f"PROGRAMACIÓN SEMANAL DE MANTENIMIENTO · {week_label}")
     ws["C1"].font=Font(size=19,bold=True,color=dark)
     ws["C1"].alignment=Alignment(horizontal="left",vertical="center")
 
@@ -891,7 +892,11 @@ def export_weekly_excel(programming_id:int)->tuple[bytes,str]:
     ws["J2"].alignment=Alignment(horizontal="right",vertical="top")
 
     ws.merge_cells("C3:I3")
-    ws["C3"]=f"Planta Barranquilla  ·  {specialty_name}  ·  {week_label}  ·  {header['semana_inicio']:%d/%m/%Y} al {header['semana_fin']:%d/%m/%Y}"
+    ws["C3"]=(f"Planta Barranquilla · {coordinator_name} · MEC / ELE / SER / MET · "
+              f"{header['semana_inicio']:%d/%m/%Y} al {header['semana_fin']:%d/%m/%Y}"
+              if coordinator_name else
+              f"Planta Barranquilla  ·  {specialty_name}  ·  {week_label}  · "
+              f"{header['semana_inicio']:%d/%m/%Y} al {header['semana_fin']:%d/%m/%Y}")
     ws["C3"].font=Font(size=9,bold=True,color=gray)
     ws["C3"].alignment=Alignment(horizontal="left",vertical="center")
 
@@ -900,7 +905,7 @@ def export_weekly_excel(programming_id:int)->tuple[bytes,str]:
     ws["J3"].font=Font(size=8,bold=True,color=team_dark)
     ws["J3"].alignment=Alignment(horizontal="right",vertical="center")
 
-    for col in range(1,13):
+    for col in range(1,14 if coordinator_name else 13):
         ws.cell(4,col).fill=PatternFill("solid",fgColor=team_green if col<=8 else (team_lime if col<=10 else team_yellow))
     ws.row_dimensions[1].height=30
     ws.row_dimensions[2].height=25
@@ -938,6 +943,17 @@ def export_weekly_excel(programming_id:int)->tuple[bytes,str]:
         ("I5:J5","I6:J7","RESERVA CORRECTIVO",hh_reserve,team_green,team_pale),
         ("K5:L5","K6:L7","ACTIVIDADES",items,team_yellow,team_yellow_pale),
     ]
+    if coordinator_name:
+        by_specialty={code:sum(1 for row in rows if row.get("especialidad")==code)
+                      for code in ("MEC","ELE","SER","MET")}
+        cards=[
+            ("A5:B5","A6:B7","OT PROGRAMADAS",items,team_green,team_pale),
+            ("C5:D5","C6:D7","H-H PROGRAMADAS",hh_programmed,team_green,team_pale),
+            ("E5:F5","E6:F7","MECÁNICA",by_specialty["MEC"],team_yellow,team_yellow_pale),
+            ("G5:H5","G6:H7","ELÉCTRICA",by_specialty["ELE"],team_lime,team_pale),
+            ("I5:J5","I6:J7","SERVICIOS",by_specialty["SER"],team_green,team_pale),
+            ("K5:L5","K6:L7","METROLOGÍA",by_specialty["MET"],team_yellow,team_yellow_pale),
+        ]
     for title_range,value_range,label,value,accent,value_fill in cards:
         ws.merge_cells(title_range)
         ws.merge_cells(value_range)
@@ -956,21 +972,31 @@ def export_weekly_excel(programming_id:int)->tuple[bytes,str]:
             for col_num in range(ws[title_range.split(":")[0]].column,ws[value_range.split(":")[1]].column+1):
                 ws.cell(row_num,col_num).border=Border(left=thin,right=thin,top=thin,bottom=thin)
 
-    ws.merge_cells("A8:L8")
-    ws["A8"]="Team Foods · Programación preventiva gestionada por CEK Global Inspection Services"
+    ws.merge_cells(f"A8:{right_edge}8")
+    ws["A8"]=(
+        f"Team Foods · Programación consolidada de {coordinator_name} · CEK Global Inspection Services"
+        if coordinator_name else
+        "Team Foods · Programación preventiva gestionada por CEK Global Inspection Services"
+    )
     ws["A8"].font=Font(size=8,bold=True,color=team_dark)
     ws["A8"].fill=PatternFill("solid",fgColor="F7FBF8")
     ws["A8"].alignment=Alignment(horizontal="left",vertical="center")
 
-    ws.merge_cells("A9:L9")
-    ws["A9"]="Criterio: H-H brutas × 80% = H-H efectivas. De las H-H efectivas, 80% se destina a preventivo y 20% a correctivo/reserva. El 20% inicial contempla alistamiento y tiempos operativos."
+    ws.merge_cells(f"A9:{right_edge}9")
+    ws["A9"]=(
+        "Este reporte agrupa únicamente las OT guardadas para la semana según la asignación vigente de áreas. "
+        "Las H-H corresponden a los trabajos seleccionados; no representan la capacidad total del personal."
+        if coordinator_name else
+        "Criterio: H-H brutas × 80% = H-H efectivas. De las H-H efectivas, 80% se destina a preventivo y 20% a correctivo/reserva. El 20% inicial contempla alistamiento y tiempos operativos."
+    )
     ws["A9"].font=Font(size=7.5,italic=True,color=gray)
     ws["A9"].alignment=Alignment(horizontal="left",vertical="center",wrap_text=True)
     ws.row_dimensions[9].height=24
 
     monthly=header.get("monthly_demand") or {}
-    ws.merge_cells("A10:L10")
-    ws["A10"]="DEMANDA DEL MES · PMP VS CAPACIDAD SEMANAL"
+    ws.merge_cells(f"A10:{right_edge}10")
+    ws["A10"]=("RESUMEN DE OT Y H-H DEL COORDINADOR"
+                if coordinator_name else "DEMANDA DEL MES · PMP VS CAPACIDAD SEMANAL")
     ws["A10"].font=Font(size=9,bold=True,color=white)
     ws["A10"].fill=PatternFill("solid",fgColor=team_dark)
     ws["A10"].alignment=Alignment(horizontal="left",vertical="center")
@@ -984,6 +1010,17 @@ def export_weekly_excel(programming_id:int)->tuple[bytes,str]:
         ("I11:J11","I12:J13","PMP PENDIENTES",int(monthly.get("pending_count") or 0),team_yellow,team_yellow_pale),
         ("K11:L11","K12:L13","H-H PENDIENTES",float(monthly.get("pending_hh") or 0),team_yellow,team_yellow_pale),
     ]
+    if coordinator_name:
+        pmp_rows=[row for row in rows if str(row.get("origen") or "").upper()!="BACKLOG"]
+        backlog_rows=[row for row in rows if str(row.get("origen") or "").upper()=="BACKLOG"]
+        month_cards=[
+            ("A11:B11","A12:B13","OT PMP",len(pmp_rows),team_green,team_pale),
+            ("C11:D11","C12:D13","H-H PMP",round(sum(float(r.get("hh_programadas") or 0) for r in pmp_rows),2),team_green,team_pale),
+            ("E11:F11","E12:F13","OT BACKLOG",len(backlog_rows),team_lime,team_pale),
+            ("G11:H11","G12:H13","H-H BACKLOG",round(sum(float(r.get("hh_programadas") or 0) for r in backlog_rows),2),team_lime,team_pale),
+            ("I11:J11","I12:J13","ÁREAS",len({r.get("area_nombre") for r in rows}),team_yellow,team_yellow_pale),
+            ("K11:L11","K12:L13","ESPECIALIDADES",sum(1 for v in by_specialty.values() if v),team_yellow,team_yellow_pale),
+        ]
     for title_range,value_range,label,value,accent,value_fill in month_cards:
         ws.merge_cells(title_range)
         ws.merge_cells(value_range)
@@ -1006,7 +1043,7 @@ def export_weekly_excel(programming_id:int)->tuple[bytes,str]:
     suggested=float(monthly.get("suggested_week_hh") or 0)
     coverage=float(monthly.get("coverage_possible_pct") or 0)
     free_capacity=float(monthly.get("free_preventive_hh") or 0)
-    ws.merge_cells("A14:L14")
+    ws.merge_cells(f"A14:{right_edge}14")
     if demand_before<=0:
         comparison_text="El PMP mensual ya se encuentra cubierto. La capacidad preventiva semanal puede destinarse a backlog u otros trabajos preventivos."
     elif hh_target>=demand_before:
@@ -1021,6 +1058,12 @@ def export_weekly_excel(programming_id:int)->tuple[bytes,str]:
             f"Demanda pendiente antes de esta semana: {demand_before:.1f} H-H · "
             f"Cobertura posible esta semana: {coverage:.1f}%"
         )
+    if coordinator_name:
+        comparison_text=(
+            f"{items} OT programadas y {hh_programmed:.2f} H-H, agrupadas por el coordinador "
+            f"{coordinator_name}. Incluye todas las especialidades con programación guardada. "
+            "Sin modificación de programaciones o cierres."
+        )
     ws["A14"]=comparison_text
     ws["A14"].font=Font(size=8,bold=True,color=team_dark)
     ws["A14"].fill=PatternFill("solid",fgColor="F7FBF8")
@@ -1029,6 +1072,8 @@ def export_weekly_excel(programming_id:int)->tuple[bytes,str]:
     ws.row_dimensions[14].height=28
 
     headers=["OT","Área","Criticidad","Código equipo","Descripción equipo","Plan de trabajo","Condición","Origen","Personas","Tiempo min","H-H","Grupo"]
+    if coordinator_name:
+        headers.append("Especialidad")
     for col,label in enumerate(headers,1):
         c=ws.cell(15,col,label)
         c.font=Font(bold=True,color=white,size=8.5)
@@ -1053,6 +1098,10 @@ def export_weekly_excel(programming_id:int)->tuple[bytes,str]:
             float(row["hh_programadas"]) if row.get("hh_programadas") is not None else "",
             row.get("descripcion_grupo") or "",
         ]
+        if coordinator_name:
+            vals.append({"MEC":"MECÁNICA","ELE":"ELÉCTRICA","SER":"SERVICIOS",
+                         "MET":"METROLOGÍA"}.get(row.get("especialidad"),
+                                                  row.get("especialidad") or ""))
         base_fill="FFFFFF" if idx%2 else "F8FBF9"
         if origin=="BACKLOG":
             base_fill="FFF8D9"
@@ -1075,21 +1124,39 @@ def export_weekly_excel(programming_id:int)->tuple[bytes,str]:
         origin_cell.font=Font(size=8,bold=True,color="7A5B00" if origin=="BACKLOG" else team_dark)
 
     widths=[16,24,11,20,34,40,21,15,10,12,10,25]
+    if coordinator_name:
+        widths.append(17)
     for i,w in enumerate(widths,1):
         ws.column_dimensions[get_column_letter(i)].width=w
 
     last_row=max(15,15+len(rows))
-    ws.auto_filter.ref=f"A15:L{last_row}"
+    ws.auto_filter.ref=f"A15:{right_edge}{last_row}"
     ws.print_title_rows="1:15"
-    ws.print_area=f"A1:L{last_row}"
+    ws.print_area=f"A1:{right_edge}{last_row}"
     ws.oddFooter.left.text="Team Foods · CEK Global Inspection Services"
     ws.oddFooter.left.size=8
     ws.oddFooter.right.text="Página &P de &N"
     ws.oddFooter.right.size=8
 
+    return ws
+
+
+def export_weekly_excel(programming_id:int)->tuple[bytes,str]:
+    from openpyxl import Workbook
+    header,rows=_report_data(programming_id)
+    wb=Workbook()
+    wb.remove(wb.active)
+    _add_weekly_excel_sheet(wb,header,rows)
+    week_start=header["semana_inicio"]
+    first_day=week_start.replace(day=1)
+    first_thursday_day=1+((3-first_day.weekday())%7)
+    week_number=(
+        None if week_start.day<first_thursday_day
+        else 1+((week_start.day-first_thursday_day)//7)
+    )
+    specialty_code=str(header["especialidad"] or "").upper()
     out=BytesIO()
     wb.save(out)
-    out.seek(0)
     week_file=f"semana_{week_number}" if week_number is not None else "transicion"
     return out.getvalue(),f"programacion_{specialty_code}_{week_file}.xlsx"
 
