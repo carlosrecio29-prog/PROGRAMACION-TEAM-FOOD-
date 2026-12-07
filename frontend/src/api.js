@@ -514,3 +514,41 @@ export async function downloadV2WeeklyReport(programmingId, format = "pdf") {
   URL.revokeObjectURL(url);
 }
 
+
+export async function getAreaCoordinatorConfig() {
+  return check(await fetch("/api/v2/area-coordinators", {cache:"no-store"}));
+}
+
+export async function saveAreaCoordinator(areaCode, coordinatorId) {
+  return check(await fetch(`/api/v2/area-coordinators/${encodeURIComponent(areaCode)}`, {
+    method:"PATCH",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({coordinador_id:coordinatorId === "" ? null : coordinatorId}),
+  }));
+}
+
+export async function createAreaCoordinator(name) {
+  return check(await fetch("/api/v2/area-coordinators/new-coordinator", {
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({nombre:name}),
+  }));
+}
+
+export async function downloadCoordinatorWeeklyExcel(dateFrom,dateTo) {
+  const params=new URLSearchParams({date_from:dateFrom,date_to:dateTo});
+  const res=await fetch(`/api/v2/coordinator-programming/export.xlsx?${params}`, {cache:"no-store"});
+  if(!res.ok) {
+    let detail=`HTTP ${res.status}`;
+    try {const body=await res.json(); detail=body.detail||detail;} catch {}
+    throw new Error(detail);
+  }
+  const data=await res.blob();
+  if(!data.size) throw new Error("El servidor devolvió un Excel vacío.");
+  const disposition=res.headers.get("content-disposition")||"";
+  const filename=disposition.match(/filename="?([^";]+)"?/i)?.[1]||
+    `programacion_por_coordinador_${dateFrom}_${dateTo}.xlsx`;
+  const url=URL.createObjectURL(data);
+  const link=document.createElement("a");
+  link.href=url;link.download=filename;document.body.appendChild(link);link.click();link.remove();
+  window.setTimeout(()=>URL.revokeObjectURL(url),3000);
+}
