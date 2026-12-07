@@ -1,6 +1,6 @@
 import {useEffect,useMemo,useState} from 'react'
 import {monthWeeks,initialWeekIndex} from '../features/planning/monthWeeks.js'
-import {getV2WeekProgramming,getV2WeekTracking,saveV2WeekProgramming,downloadV2WeeklyReport} from '../api'
+import {getV2WeekProgramming,getV2WeekTracking,saveV2WeekProgramming,downloadV2WeeklyReport,downloadCoordinatorWeeklyExcel} from '../api'
 import {emptyFilters,matchesFilters,updateGroupFilters} from '../features/planning/weeklyProgrammingFilters'
 import {toggleWeeklySelection} from '../features/planning/weeklyProgrammingSelection'
 import Badge from '../shared/Badge'
@@ -157,7 +157,7 @@ function SelectionSummary({rows,editing,onToggle,dashboard,trackingByOrder,close
 
 export default function WeeklyProgramming({year,month,dashboard}){
   const weeks=useMemo(()=>monthWeeks(year,month),[year,month])
-  const [weekIndex,setWeekIndex]=useState(()=>initialWeekIndex(weeks));const [specialty,setSpecialty]=useState('MEC');const [data,setData]=useState(null);const [tracking,setTracking]=useState(null);const [selected,setSelected]=useState(new Set());const [filters,setFilters]=useState(emptyFilters);const [loading,setLoading]=useState(false);const [saving,setSaving]=useState(false);const [error,setError]=useState('');const [message,setMessage]=useState('');const [dirty,setDirty]=useState(false);const [programmingId,setProgrammingId]=useState(null);const [editing,setEditing]=useState(true)
+  const [weekIndex,setWeekIndex]=useState(()=>initialWeekIndex(weeks));const [specialty,setSpecialty]=useState('MEC');const [data,setData]=useState(null);const [tracking,setTracking]=useState(null);const [selected,setSelected]=useState(new Set());const [filters,setFilters]=useState(emptyFilters);const [loading,setLoading]=useState(false);const [saving,setSaving]=useState(false);const [error,setError]=useState('');const [message,setMessage]=useState('');const [dirty,setDirty]=useState(false);const [programmingId,setProgrammingId]=useState(null);const [editing,setEditing]=useState(true);const [exportingCoordinators,setExportingCoordinators]=useState(false)
   const week=weeks[Math.min(weekIndex,weeks.length-1)]||weeks[0]
   async function load(){if(!week)return;try{setLoading(true);setError('');const result=await getV2WeekProgramming(week.from,week.to,specialty);setData(result);setSelected(new Set((result.selected_ids||[]).map(Number)));setProgrammingId(result.programming?.id||null);setEditing(!result.programming);setDirty(false)}catch(cause){setError(cause.message)}finally{setLoading(false)}}
   useEffect(()=>{setWeekIndex(initialWeekIndex(weeks))},[month]);useEffect(()=>{load()},[week?.from,week?.to,specialty])
@@ -252,6 +252,14 @@ export default function WeeklyProgramming({year,month,dashboard}){
   function toggle(row){if(!editing)return;const id=Number(row.orden_mantenimiento_id);setError('');setMessage('');setSelected(current=>{const result=toggleWeeklySelection({selected:current,id,row,rowMap,target});if(result.error){setError(`No se puede seleccionar esta actividad: llegarías a ${fmt(result.nextHH,1)} H-H y la meta máxima es ${fmt(target,1)} H-H.`);return current}if(result.changed)setDirty(true);return result.selected})}
   async function save(){if(!selected.size){setError('Selecciona al menos una orden para guardar la semana.');return}try{setSaving(true);setError('');setMessage('');const result=await saveV2WeekProgramming({date_from:week.from,date_to:week.to,specialty,order_ids:[...selected]});setProgrammingId(result.programming_id);setDirty(false);await load();setMessage(`Programación guardada: ${fmt(result.hh_programmed,1)} H-H de ${fmt(result.hh_target,1)} H-H objetivo.${result.moved_to_backlog?` ${result.moved_to_backlog} OT movida(s) a BACKLOG.`:''}`)}catch(cause){setError(cause.message)}finally{setSaving(false)}}
   async function report(format){if(!programmingId||dirty){setError('Guarda la programación antes de generar el reporte.');return}try{setError('');await downloadV2WeeklyReport(programmingId,format)}catch(cause){setError(cause.message)}}
+  async function reportCoordinators(){
+    if(!week||dirty)return
+    try {
+      setExportingCoordinators(true);setError('');
+      await downloadCoordinatorWeeklyExcel(week.from,week.to)
+    } catch(cause){setError(cause.message||'No se pudo generar el Excel por coordinador.')}
+    finally{setExportingCoordinators(false)}
+  }
   function cancelEdit(){load();setMessage('Cambios descartados. La programación vuelve a la última versión guardada.')}
   const groups=[
     {kind:'operating',rows:groupedRows.operating},
@@ -303,6 +311,11 @@ export default function WeeklyProgramming({year,month,dashboard}){
         {programmingId&&editing&&<button type="button" onClick={cancelEdit}>Cancelar cambios</button>}
         {programmingId&&<button type="button" disabled={dirty} onClick={()=>report('xlsx')}>Excel</button>}
         {programmingId&&<button type="button" disabled={dirty} onClick={()=>report('pdf')}>PDF</button>}
+        <button type="button" className="v2-primary" disabled={dirty||loading||exportingCoordinators}
+          title="Todas las especialidades guardadas para esta semana; una hoja por coordinador"
+          onClick={reportCoordinators}>
+          {exportingCoordinators?'Generando Excel...':'Excel por coordinador'}
+        </button>
       </div>
     </section>
 
