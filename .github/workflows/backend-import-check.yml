@@ -68,6 +68,8 @@ jobs:
                   except Exception as e:
                       print(f"EXPORT {id} {ext}: {type(e).__name__} {str(e)[:180]}")
           PY
+      - name: Validación puntual de Excel consolidado en producción
+        run: pytest -q -s tests/test_coordinator_live_export.py
       - name: Comprobar endpoints públicos en Vercel
         run: |
           python - <<'PY'
