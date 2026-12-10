@@ -7,6 +7,7 @@ from backend.database import get_engine
 from backend.services.v2_manual_tracking_service import get_week_tracking
 from backend.services.v2_week_tracking_service import V2WeeklyTrackingError
 from backend.services.v2_sheet_sync_service import weekly_finalized_outside_programming
+from backend.services.v2_reprogramming_hours import enrich_hours, enrich_events
 
 
 def _key(value: Any) -> str:
@@ -79,7 +80,8 @@ def _load(conn, programming_id):
             week_start=week, week_end=p["semana_fin"])["rows"]
         hh_by_ot = {_key(r.get("numero_ot")): r.get("hh_estimada") for r in legacy
                     if r.get("hh_estimada") is not None}
-        outside = [{**r, "hh_estimada": hh_by_ot.get(_key(r.get("numero_ot")))} for r in rows]
+        outside = enrich_hours(conn,[{**r, "hh_estimada": None} for r in rows],p["especialidad"])
+        outside = [{**r, "hh_estimada": hh_by_ot.get(_key(r.get("numero_ot"))) if r.get("hh_estimada") is None and (hh_by_ot.get(_key(r.get("numero_ot"))) or 0)>0 else r.get("hh_estimada")} for r in outside]
     else:
         outside = [r for r in legacy if _key(r.get("estado_calendario")) in {"FINALIZADA", "FINALIZADO"}]
     changes = [dict(r) for r in conn.execute(text("""
@@ -94,6 +96,7 @@ def _load(conn, programming_id):
         WHERE programacion_id=:id
         ORDER BY registrado_en,id
     """), {"id": programming_id}).mappings()]
+    changes = enrich_events(conn,changes,p["especialidad"])
     return build_view(tracking, outside, changes)
 
 
