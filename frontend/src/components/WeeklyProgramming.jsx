@@ -4,6 +4,7 @@ import {getV2WeekProgramming,getV2WeekTracking,saveV2WeekProgramming,downloadV2W
 import {emptyFilters,matchesFilters,updateGroupFilters} from '../features/planning/weeklyProgrammingFilters'
 import {toggleWeeklySelection} from '../features/planning/weeklyProgrammingSelection'
 import Badge from '../shared/Badge'
+import WeeklyReprogramming,{request as getReprogramming} from './WeeklyReprogramming'
 import alianzaTeamLogo from '../assets/alianzaTeamLogoData.js'
 
 const SPEC_NAMES={MEC:'Mecánica',ELE:'Eléctrica',MET:'Metrología',SER:'Servicios'}
@@ -13,14 +14,14 @@ function number(value,fallback=0){const parsed=Number(value);return Number.isFin
 function fmt(value,decimals=1){return number(value).toLocaleString('es-CO',{minimumFractionDigits:decimals,maximumFractionDigits:decimals})}
 function round2(value){return Math.round((number(value)+Number.EPSILON)*100)/100}
 
-function ActivityGroup({kind,rows,dashboard,editing,selected,closedWeek,filters,onFiltersChange,onToggle}){
+function ActivityGroup({kind,rows,dashboard,editing,selected,closedWeek,filters,onFiltersChange,onToggle,returnedByOrder,onRestore}){
   const config={
     operating:{title:'Equipo operando',description:'Actividades que no requieren detener el equipo.',tone:'ok'},
     stopped:{title:'Equipo detenido',description:'Actividades que requieren coordinación de parada.',tone:'stop'},
     backlog:{title:'Backlog',description:'Pendientes provenientes de programaciones anteriores.',tone:'backlog'}
   }[kind]
   const visible=matchesFilters(rows,filters)
-  const selectedVisible=visible.filter(row=>selected.has(Number(row.orden_mantenimiento_id))).length
+  const selectedVisible=visible.filter(row=>selected.has(Number(row.orden_mantenimiento_id))&&!returnedByOrder?.has(Number(row.orden_mantenimiento_id))).length
   return <section className={'v2-activity-section tf-program-table-section '+kind} aria-label={config.title}>
     <div className="tf-program-table-head">
       <div><h3>{config.title}</h3><p>{config.description}</p>
@@ -35,13 +36,15 @@ function ActivityGroup({kind,rows,dashboard,editing,selected,closedWeek,filters,
     <div className="v2-table-wrap v2-program-table"><table><thead><tr>{kind==='backlog'&&<th>Origen</th>}<th>OT</th><th>Área</th><th>Equipo</th><th>Plan de trabajo</th><th>Personas</th><th>Tiempo</th><th>H-H</th><th>Acción</th></tr></thead><tbody>
       {visible.map(row=>{
         const id=Number(row.orden_mantenimiento_id)
-        const chosen=selected.has(id)
+        const returned=returnedByOrder?.get(id)
+        const chosen=selected.has(id)&&!returned
         return <tr key={id} className={chosen?'v2-selected-row tf-programmed-highlight':'tf-unselected-activity'}>
           {kind==='backlog'&&<td><div className="v2-backlog-origin"><b>Backlog</b><small>{row.semana_origen_inicio||'Semana anterior'} {row.semana_origen_fin?'→ '+row.semana_origen_fin:''}</small></div></td>}
           <td>
             <b className={chosen?'tf-ot-programmed-underline':''}>{row.numero_ot||'SIN ASIGNAR'}</b>
             {row.excluida_operacion_fuente && <small><Badge tone="stop">OPERACIÓN EXCLUIDA</Badge></small>}
             {chosen && <small className="tf-programmed-note">✓ Seleccionada en esta semana</small>}
+            {returned && <small><Badge tone="warn">Retirada del ajuste · disponible</Badge></small>}
           </td>
           <td><Badge>{row.area_codigo||'—'}</Badge><small>{row.area_nombre||''}</small></td>
           <td><b>{row.activo_codigo}</b><small>{row.activo_descripcion}</small></td>
@@ -58,7 +61,7 @@ function ActivityGroup({kind,rows,dashboard,editing,selected,closedWeek,filters,
           <td><b>{row.numero_personas_efectivo}</b></td>
           <td>{fmt(row.tiempo_min,0)} min</td>
           <td><b>{fmt(row.hh,1)}</b></td>
-          <td>{editing
+          <td>{returned && !closedWeek ? <button type="button" onClick={()=>onRestore(returned.cambio_id)}>Reincorporar OT</button> : editing
             ? <button type="button"
                 className={chosen?'v2-unselect':'v2-select'}
                 disabled={row.excluida_operacion_fuente && !chosen}
@@ -155,9 +158,13 @@ function SelectionSummary({rows,editing,onToggle,dashboard,trackingByOrder,close
   </section>
 }
 
-export default function WeeklyProgramming({year,month,dashboard}){
+export default function WeeklyProgramming({year,month,dashboard,accessRole="viewer"}){
   const weeks=useMemo(()=>monthWeeks(year,month),[year,month])
   const [weekIndex,setWeekIndex]=useState(()=>initialWeekIndex(weeks));const [specialty,setSpecialty]=useState('MEC');const [data,setData]=useState(null);const [tracking,setTracking]=useState(null);const [selected,setSelected]=useState(new Set());const [filters,setFilters]=useState(emptyFilters);const [loading,setLoading]=useState(false);const [saving,setSaving]=useState(false);const [error,setError]=useState('');const [message,setMessage]=useState('');const [dirty,setDirty]=useState(false);const [programmingId,setProgrammingId]=useState(null);const [editing,setEditing]=useState(true);const [exportingCoordinators,setExportingCoordinators]=useState(false)
+  const [adjustment,setAdjustment]=useState(null)
+  const [adjustmentOpen,setAdjustmentOpen]=useState(false)
+  const [adjustmentError,setAdjustmentError]=useState('')
+  const [adjustmentVersion,setAdjustmentVersion]=useState(0)
   const week=weeks[Math.min(weekIndex,weeks.length-1)]||weeks[0]
   async function load(){if(!week)return;try{setLoading(true);setError('');const result=await getV2WeekProgramming(week.from,week.to,specialty);setData(result);setSelected(new Set((result.selected_ids||[]).map(Number)));setProgrammingId(result.programming?.id||null);setEditing(!result.programming);setDirty(false)}catch(cause){setError(cause.message)}finally{setLoading(false)}}
   useEffect(()=>{setWeekIndex(initialWeekIndex(weeks))},[month]);useEffect(()=>{load()},[week?.from,week?.to,specialty])
@@ -173,6 +180,23 @@ export default function WeeklyProgramming({year,month,dashboard}){
     }
     return ()=>{active=false}
   },[data?.programming?.id,data?.programming?.actualizado_en])
+  useEffect(()=>{
+    let active=true
+    setAdjustment(null);setAdjustmentError('')
+    if(programmingId && accessRole==='admin')getReprogramming(programmingId)
+      .then(result=>{if(active)setAdjustment({...result,programmingId})})
+      .catch(e=>{if(active)setAdjustmentError(e.message)})
+    return()=>{active=false}
+  },[programmingId,accessRole,adjustmentVersion])
+  const currentAdjustment=adjustment?.programmingId===programmingId?adjustment:null
+  const returnedByOrder=useMemo(()=>new Map(Object.values(currentAdjustment?.retornadas||{}).flat().map(row=>[Number(row.orden_mantenimiento_id),row])),[currentAdjustment])
+  const hasActiveAdjustments=!!currentAdjustment?.activos?.length
+  async function restoreFromTable(changeId){
+    const motivo=window.prompt('Motivo para reincorporar la OT original:')
+    if(!motivo?.trim())return
+    try{await getReprogramming(programmingId,{cambio_id:changeId,motivo:motivo.trim()},true);setAdjustmentVersion(v=>v+1);setMessage('OT reincorporada a la programación ajustada.')}
+    catch(e){setError(e.message)}
+  }
   const trackingByOrder=useMemo(()=>new Map(
     (tracking?.programmingId===data?.programming?.id?tracking?.rows||[]:[])
       .map(row=>[Number(row.orden_mantenimiento_id),row])
@@ -307,7 +331,7 @@ export default function WeeklyProgramming({year,month,dashboard}){
         <div className="tf-tech-count">{loading?'Calculando...':<><b>{techniciansAvailable}</b> disponibles / {techniciansAssigned} asignados</>}</div>
       </div>
       <div className="tf-program-actions">
-        {programmingId&&!editing&&<button type="button" className="v2-primary" onClick={()=>{setEditing(true);setMessage('Modo edición activado.')}}>Modificar</button>}
+        {programmingId&&!editing&&!hasActiveAdjustments&&<button type="button" className="v2-primary" onClick={()=>{setEditing(true);setMessage('Modo edición activado.')}}>Modificar</button>}
         {programmingId&&editing&&<button type="button" onClick={cancelEdit}>Cancelar cambios</button>}
         {programmingId&&<button type="button" disabled={dirty} onClick={()=>report('xlsx')}>Excel</button>}
         {programmingId&&<button type="button" disabled={dirty} onClick={()=>report('pdf')}>PDF</button>}
@@ -460,6 +484,12 @@ export default function WeeklyProgramming({year,month,dashboard}){
       </div>
     </section>}
 
+    {accessRole==='admin'&&programmingId&&<section className="v2-panel">
+      <button type="button" onClick={()=>setAdjustmentOpen(v=>!v)}>{adjustmentOpen?'Ocultar reprogramación':'Ver reprogramación y OT retiradas'}</button>
+      {adjustmentError&&<p className="v2-warning">{adjustmentError}</p>}
+      {hasActiveAdjustments&&<p>La selección y los indicadores superiores representan el plan original. Las OT retiradas están disponibles en su cuadro de origen para reincorporarlas mediante el ajuste. Para editar el original, revierte antes las sustituciones activas.</p>}
+      {adjustmentOpen&&<WeeklyReprogramming key={programmingId+':'+adjustmentVersion} programmingId={programmingId} closed={closedWeek} refreshKey={tracking?.latest?.id} onChanged={()=>setAdjustmentVersion(v=>v+1)}/>}
+    </section>}
     <SelectionSummary rows={selectedRows} editing={editing} onToggle={toggle} dashboard={dashboard} trackingByOrder={trackingByOrder} closedWeek={closedWeek}/>
 
     {(editing||!programmingId)&&<section className="tf-save-strip">
@@ -474,7 +504,7 @@ export default function WeeklyProgramming({year,month,dashboard}){
     {message&&<div className="v2-success">{message}</div>}
 
     <section className="v2-panel tf-three-program-tables">
-      {groups.map(group=><ActivityGroup key={group.kind} {...group} dashboard={dashboard} editing={editing} selected={selected} closedWeek={closedWeek} filters={filters[group.kind]} onFiltersChange={patch=>updateFilters(group.kind,patch)} onToggle={toggle}/>)}
+      {groups.map(group=><ActivityGroup key={group.kind} {...group} dashboard={dashboard} editing={editing&&!hasActiveAdjustments} selected={selected} closedWeek={closedWeek} returnedByOrder={returnedByOrder} onRestore={restoreFromTable} filters={filters[group.kind]} onFiltersChange={patch=>updateFilters(group.kind,patch)} onToggle={toggle}/>)}
     </section>
   </div>
 }

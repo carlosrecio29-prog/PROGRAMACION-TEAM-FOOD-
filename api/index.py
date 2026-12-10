@@ -558,7 +558,7 @@ async def v2_bootstrap_backlog(
     except SQLAlchemyError as exc:
         raise HTTPException(503,"No se pudo construir el backlog inicial") from exc
 
-from backend.services.v2_week_reprogramming_service import get_reprogramming, save_reprogramming
+from backend.services.v2_week_reprogramming_service import get_reprogramming, save_reprogramming, restore_reprogramming
 import hashlib
 
 class WeekReprogrammingRequest(BaseModel):
@@ -589,6 +589,23 @@ def v2_save_reprogramming(programming_id: int, body: WeekReprogrammingRequest, r
         raise HTTPException(422, str(exc)) from exc
     except SQLAlchemyError as exc:
         raise HTTPException(503, "No se pudo guardar la sustitución; actualiza antes de reintentar.") from exc
+
+class WeekReprogrammingRestoreRequest(BaseModel):
+    cambio_id: int
+    motivo: str = Field(min_length=1, max_length=1000)
+
+@app.post("/api/v2/programming/{programming_id}/reprogramming/restore")
+def v2_restore_reprogramming(programming_id: int, body: WeekReprogrammingRestoreRequest, request: Request):
+    if not request_is_admin(request):
+        raise HTTPException(403, "Solo el administrador puede reincorporar.")
+    token = request.cookies.get(COOKIE_NAME, "")
+    actor = "sesion-admin:" + hashlib.sha256(("reprogramming:" + token).encode()).hexdigest()[:16]
+    try:
+        return restore_reprogramming(programming_id, body.cambio_id, body.motivo, actor)
+    except (V2WeeklyTrackingError, SheetSyncError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "No se pudo reincorporar la OT.") from exc
 
 @app.get("/api/v2/programming/{programming_id}/tracking")
 def v2_week_tracking(programming_id:int):
