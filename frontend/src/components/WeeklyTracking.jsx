@@ -13,6 +13,7 @@ import {
   syncGoogleSheetNow,
 } from "../api";
 import Badge from "../shared/Badge";
+import WeeklyReprogramming from "./WeeklyReprogramming";
 
 const SPEC_NAMES = {
   MEC: "Mecánica",
@@ -74,6 +75,7 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
   const [search, setSearch] = useState("");
   const [downloading, setDownloading] = useState(false);
   const [showUnplanned, setShowUnplanned] = useState(false);
+  const [reprogrammingOpenId, setReprogrammingOpenId] = useState(null);
   const [monthlyProgress, setMonthlyProgress] = useState([]);
   const [savingManual, setSavingManual] = useState(null);
   const [sheetSync, setSheetSync] = useState(null);
@@ -582,12 +584,21 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
                 >
                   {showUnplanned ? "Ocultar OT fuera de programación" : "Ver OT fuera de programación"} · {outsideToggleCount}
                 </button>
+                {accessRole === "admin" && id && (
+                  <button type="button" aria-expanded={reprogrammingOpenId === id}
+                    onClick={() => setReprogrammingOpenId(reprogrammingOpenId === id ? null : id)}>
+                    {reprogrammingOpenId === id ? "Ocultar reprogramación" : closed ? "Ver reprogramación" : "Reprogramar semana"}
+                  </button>
+                )}
                 <button type="button" onClick={downloadTracking} disabled={downloading}>
                   {downloading ? "Generando..." : "Descargar Excel"}
                 </button>
               </div>
             </div>
 
+            {accessRole === "admin" && id && reprogrammingOpenId === id && (
+              <WeeklyReprogramming key={id} programmingId={id} closed={closed} refreshKey={latest?.id} />
+            )}
             {showUnplanned && useAuditedOutside && (
               <section className="v2-panel weekly-tracking-unplanned weekly-tracking-unplanned-inline" aria-label="Finalizaciones fuera de programación detectadas en la semana seleccionada">
               <div className="v2-section-head">
