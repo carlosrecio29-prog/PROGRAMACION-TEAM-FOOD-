@@ -74,3 +74,22 @@ def test_comparison_bars_show_numerator_and_eligible_denominator():
     events[0]["incorporada"]["hh_estimada"]=None
     _,new,_=reconcile(report,events)
     assert hh_base(metrics(new)).endswith("(parcial)")
+
+def test_general_separates_removed_and_incorporated_with_plans_and_comments():
+    from backend.services.v2_week_closure_reports import movement_tables
+    from backend.services.v2_pdf_fallback import _esc
+    report,events=sample()
+    report["rows"][0]["plan_trabajo"]="ANALISIS DE ACEITE"
+    events[0]["retirada"]["comentario_general"]="Servicio pendiente de resultado"
+    events[0]["incorporada"].update(plan_trabajo="RUTINA DE FILTROS",activo_codigo="BA-SI-01",hh_estimada=2.5)
+    old,new,history=reconcile(report,events)
+    out,inc,notes=movement_tables(history,old)
+    assert out[0][0]=="OT-111-26" and inc[0][0]=="OT-333-26"
+    assert out[0][1]=="ANALISIS DE ACEITE" and inc[0][1]=="RUTINA DE FILTROS"
+    assert "Falta de repuesto" in out[0][4] and "Prioridad" in inc[0][4]
+    assert "CG-01" in out[0][4] and "CG-01" in inc[0][4]
+    assert notes==[("CG-01","Servicio pendiente de resultado")]
+    pdf,_=render(report,events,"general")
+    for value in ["OT RETIRADAS DE LA PROGRAMACIÓN","OT INCORPORADAS A LA PROGRAMACIÓN","ANALISIS DE ACEITE","RUTINA DE FILTROS","Servicio pendiente de resultado"]:
+        assert _esc(value) in pdf
+    assert b"OT-222-26" not in pdf
