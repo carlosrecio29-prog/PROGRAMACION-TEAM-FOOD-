@@ -26,6 +26,7 @@ import OperationExclusions from "./components/OperationExclusions";
 import MonthlyClose from "./components/MonthlyClose";
 import AppShell from "./app/AppShell";
 import { navigationIds } from "./app/navigation";
+import { browserMonthStorage, loadSelectedMonth, saveSelectedMonth, validMonth } from "./features/planning/selectedMonth.js";
 import { monthWeeks as trackingMonthWeeks, initialWeekIndex } from "./features/planning/monthWeeks";
 import Badge from "./shared/Badge";
 import "./styles.css";
@@ -1744,7 +1745,13 @@ export default function App() {
     return navigationIds().includes(requested) ? requested : "summary";
   });
   const [year] = useState(2026);
-  const [month, setMonth] = useState(10);
+  const [month, setMonth] = useState(() => loadSelectedMonth(year, browserMonthStorage()));
+  function changeMonth(value) {
+    const next = validMonth(value);
+    if (next === null) return;
+    saveSelectedMonth(year, next, browserMonthStorage());
+    setMonth(next);
+  }
   const trackingWeeks = useMemo(() => trackingMonthWeeks(year, month), [year, month]);
   const [trackingWeekIndex, setTrackingWeekIndex] = useState(() => initialWeekIndex(trackingWeeks));
   const [dashboard, setDashboard] = useState(null);
@@ -1853,7 +1860,7 @@ export default function App() {
       onNavigate={navigate}
       year={year}
       month={month}
-      onMonthChange={setMonth}
+      onMonthChange={changeMonth}
       trackingWeeks={trackingWeeks}
       trackingWeekIndex={trackingWeekIndex}
       onTrackingWeekChange={setTrackingWeekIndex}
