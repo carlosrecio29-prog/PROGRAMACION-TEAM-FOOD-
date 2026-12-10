@@ -182,11 +182,21 @@ def render(report,events,version):
        ["H-H conocidas finalizadas",_fmt(a["done_hh"],2),_fmt(b["done_hh"],2),_fmt(b["done_hh"]-a["done_hh"],2)],
        ["Cumplimiento H-H",pct(a["hh_pct"]),pct(b["hh_pct"]),delta(a["hh_pct"],b["hh_pct"])],
        ["OT sin dato H-H",a["missing"],b["missing"],b["missing"]-a["missing"]]], [300,159,159,161],row_height=19)
-    pdf.paragraph(f"Movimientos: {applied} aplicados, {reversed_count} reincorporados y {conflicts} en revisión. Se excluyen anulaciones y OPERACIÓN del porcentaje. Las H-H desconocidas no se estiman.")
-    reconstructed=sum(bool(r.get("hh_reconstruida")) for r in new)
-    if reconstructed:
-        pdf.paragraph(f"H-H reconstruidas para {reconstructed} OT desde el PMP maestro vigente: minutos x personas / 60. No estaban guardadas al registrar la sustitución; no corresponden a horas reales medidas.",maxchars=115)
-    pdf.paragraph("La vista ajustada concilia el cierre oficial con las incorporaciones confirmadas al guardar la sustitución. No modifica el cierre ni el Backlog. Una sustitución en conflicto no incrementa el cumplimiento.")
+    if version=="general":
+        # Keep the methodology as a short footer note on the summary page,
+        # rather than spilling paragraphs onto a page of their own.
+        reconstructed=sum(bool(r.get("hh_reconstruida")) for r in new)
+        note="Base OT: excluye OPERACIÓN y anuladas. H-H estimadas del PMP."
+        if reconstructed:note+=f" Reconstruidas: {reconstructed} OT."
+        if a["missing"] or b["missing"]:note+=" H-H sin dato: cálculo parcial."
+        note+=" Ajuste no modifica el cierre oficial."
+        pdf.text(31,43,note,7,GRAY)
+    else:
+        pdf.paragraph(f"Movimientos: {applied} aplicados, {reversed_count} reincorporados y {conflicts} en revisión. Se excluyen anulaciones y OPERACIÓN del porcentaje. Las H-H desconocidas no se estiman.")
+        reconstructed=sum(bool(r.get("hh_reconstruida")) for r in new)
+        if reconstructed:
+            pdf.paragraph(f"H-H reconstruidas para {reconstructed} OT desde el PMP maestro vigente: minutos x personas / 60. No estaban guardadas al registrar la sustitución; no corresponden a horas reales medidas.",maxchars=115)
+        pdf.paragraph("La vista ajustada concilia el cierre oficial con las incorporaciones confirmadas al guardar la sustitución. No modifica el cierre ni el Backlog. Una sustitución en conflicto no incrementa el cumplimiento.")
     if version=="general":
         pdf.new_page()
         pdf.section("Justificación de la reprogramación", "Únicamente órdenes involucradas en los cambios registrados.")
