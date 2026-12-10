@@ -175,7 +175,7 @@ def weekly_outside_total(programming):
 def render(report,events,version,*,outside_total=None):
     p=report["programming"];old,new,history=reconcile(report,events)
     a,b=metrics(old),metrics(new);sp=key(p["especialidad"])
-    title="CIERRE SEMANAL - "+("RESUMEN EJECUTIVO" if version=="general" else "PROGRAMACIÓN AJUSTADA")
+    title="CIERRE SEMANAL - "+("RESUMEN EJECUTIVO" if version=="general" else "PROGRAMACIÓN AJUSTADA")+" - "+NAMES.get(sp,sp)
     pdf=_PDF(title,f"{p['semana_inicio']} AL {p['semana_fin']} | {NAMES.get(sp,sp)} | PLANTA BARRANQUILLA","SEMANAL")
     applied=sum(c["resultado"]=="APLICADA" for c in history)
     conflicts=sum(c["resultado"]=="REVISAR" for c in history)

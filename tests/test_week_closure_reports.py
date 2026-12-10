@@ -130,3 +130,16 @@ def test_general_outside_indicator_is_independent_of_substitutions(monkeypatch):
     assert _esc("OT FUERA DE PROGRAMACIÓN") in zero
     adjusted,_=render(report,events,"ajustada",outside_total=total)
     assert _esc("OT FUERA DE PROGRAMACIÓN") not in adjusted
+
+
+def test_weekly_report_header_and_filename_identify_every_specialty():
+    from backend.services.v2_pdf_fallback import NAMES,SPECIALTY_FILENAMES,_esc
+    for code,label in NAMES.items():
+        report,events=sample()
+        report["programming"]["especialidad"]=code
+        for version,title in (("general","RESUMEN EJECUTIVO"),("ajustada","PROGRAMACIÓN AJUSTADA")):
+            raw,name=render(report,events,version,outside_total=0)
+            import re
+            pages=len(re.findall(rb"/Type /Page\b",raw))
+            assert raw.count(_esc("CIERRE SEMANAL - "+title+" - "+label))==pages
+            assert "_"+SPECIALTY_FILENAMES[code]+"_" in name

@@ -57,6 +57,7 @@ class _PortraitPDF(_PDF):
         self.page_number += 1
         self.rect(0, 0, W, H, WHITE)
         if self.page_number > 1:
+            self.text(L, 816, "TODAS LAS ESPECIALIDADES", 8, NAVY, True)
             self.text(289, 816, "C.E.K / TEAM FOODS  |  INFORME GERENCIAL",
                       8, NAVY, True)
             self.rule(L, 804, R, 804, LINE)
@@ -83,6 +84,7 @@ class _PortraitPDF(_PDF):
         self.text(101, 439, "Consolidado mensual de programación,", 14, NAVY, True)
         self.text(160, 416, "cumplimiento y backlog", 14, NAVY, True)
         self.text(153, 382, "Planta Barranquilla  |  Team Foods", 11, GRAY)
+        self.text(150, 368, "CONSOLIDADO · TODAS LAS ESPECIALIDADES", 9, NAVY, True)
         self.rect(0, 169, W, 192, TINT)
         # Silueta esquemática de una planta de aceite, como elemento visual.
         self.rect(50, 181, 60, 102, WHITE, BLUE)

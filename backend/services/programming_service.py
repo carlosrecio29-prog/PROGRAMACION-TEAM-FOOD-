@@ -225,12 +225,15 @@ def export_programming_pdf(version_id:int):
     from reportlab.lib.units import mm
     from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
+    from backend.services.v2_pdf_fallback import NAMES, SPECIALTY_FILENAMES
     header,rows=_programming_export_data(version_id)
+    code=str(header["especialidad"]).strip().upper()
+    specialty=NAMES.get(code,code)
     out=BytesIO()
     doc=SimpleDocTemplate(
         out,pagesize=landscape(A4),
         leftMargin=8*mm,rightMargin=8*mm,topMargin=8*mm,bottomMargin=8*mm,
-        title="Programación semanal de mantenimiento"
+        title=f"Programación semanal de mantenimiento - {specialty}"
     )
     styles=getSampleStyleSheet()
     title_style=ParagraphStyle("ReportTitle",parent=styles["Heading1"],fontName="Helvetica-Bold",
@@ -245,7 +248,7 @@ def export_programming_pdf(version_id:int):
       Paragraph("PROGRAMACIÓN SEMANAL DE MANTENIMIENTO",title_style),
       Paragraph(
         f"Semana {header['fecha_desde']:%d/%m/%Y} al {header['fecha_hasta']:%d/%m/%Y} &nbsp;&nbsp;|&nbsp;&nbsp; "
-        f"Especialidad: <b>{header['especialidad']}</b> &nbsp;&nbsp;|&nbsp;&nbsp; Versión: {header['numero_version']}",
+        f"Especialidad: <b>{specialty}</b> &nbsp;&nbsp;|&nbsp;&nbsp; Versión: {header['numero_version']}",
         subtitle_style
       )
     ]
@@ -309,12 +312,13 @@ def export_programming_pdf(version_id:int):
         canvas.saveState()
         canvas.setFont("Helvetica",6.5)
         canvas.setFillColor(colors.HexColor("#6B7280"))
+        canvas.drawString(8*mm,5*mm,f"ESPECIALIDAD: {specialty}")
         canvas.drawRightString(landscape(A4)[0]-8*mm,5*mm,f"Página {doc_obj.page}")
         canvas.restoreState()
 
     doc.build(story,onFirstPage=add_page_number,onLaterPages=add_page_number)
     out.seek(0)
-    filename=f"programacion_{header['especialidad']}_{header['fecha_desde']:%Y%m%d}_{header['fecha_hasta']:%Y%m%d}_v{header['numero_version']}.pdf"
+    filename=f"programacion_{SPECIALTY_FILENAMES.get(code,code.lower())}_{header['fecha_desde']:%Y%m%d}_{header['fecha_hasta']:%Y%m%d}_v{header['numero_version']}.pdf"
     return out.getvalue(),filename
 
 
