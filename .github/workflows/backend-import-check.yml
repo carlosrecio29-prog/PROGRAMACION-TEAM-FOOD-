@@ -16,6 +16,8 @@ jobs:
         run: node --test frontend/tests/weeklyVersionMetrics.test.mjs
       - name: Verificar persistencia del mes seleccionado
         run: node --test frontend/tests/selectedMonth.test.mjs
+      - name: Verificar filtros de OT fuera de programación
+        run: node --test frontend/tests/outsideOrderFilters.test.mjs
       - name: Comprobar sintaxis Python
         run: python -m compileall -q api backend
       - name: Instalar dependencias

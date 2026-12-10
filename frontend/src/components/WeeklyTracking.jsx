@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { monthWeeks } from "../features/planning/monthWeeks.js";
+import { outsideAreas, filterOutsideOrders } from "../features/planning/outsideOrderFilters.js";
 import { summarizeWeeklyVersion, summarizeWeeklyVersionByArea, withdrawalHistory } from "../features/planning/weeklyVersionMetrics.js";
 import {
   downloadV2WeekTrackingExcel,
@@ -74,6 +75,8 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
   const [areaFilter, setAreaFilter] = useState("");
   const [areaProgressFilter, setAreaProgressFilter] = useState("");
   const [search, setSearch] = useState("");
+  const [outsideAreaFilter, setOutsideAreaFilter] = useState("");
+  const [outsideSearch, setOutsideSearch] = useState("");
   const [downloading, setDownloading] = useState(false);
   const [showUnplanned, setShowUnplanned] = useState(false);
   const [reprogrammingOpenId, setReprogrammingOpenId] = useState(null);
@@ -290,6 +293,9 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
     setAreaFilter("");
     setAreaProgressFilter("");
     setSearch("");
+    setOutsideAreaFilter("");
+    setOutsideSearch("");
+    setShowAllWeeklyOutside(false);
     setShowUnplanned(false);
     load();
   }, [week?.from, week?.to, specialty]);
@@ -425,6 +431,28 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
   // El contador legado sigue existiendo solo para meses sin auditoría.
   const useAuditedOutside = accessRole === "admin" &&
     (year > 2026 || (year === 2026 && month >= 11));
+  const outsideRows = useAuditedOutside ? (weeklyOutside?.rows || []) : unplannedRows;
+  const outsideAreaOptions = useMemo(()=>outsideAreas(outsideRows),[outsideRows]);
+  const filteredOutsideRows = useMemo(()=>filterOutsideOrders(outsideRows,outsideAreaFilter,outsideSearch),[outsideRows,outsideAreaFilter,outsideSearch]);
+  const visibleOutsideRows = useAuditedOutside && !showAllWeeklyOutside ? filteredOutsideRows.slice(0,20) : filteredOutsideRows;
+  const outsideFilters = (
+    <div className="weekly-tracking-filters" role="group" aria-label="Filtros de OT fuera de programación">
+      <label><span>Área</span>
+        <select value={outsideAreaFilter} onChange={e=>setOutsideAreaFilter(e.target.value)}>
+          <option value="">Todas las áreas</option>
+          {outsideAreaOptions.map(([code,name])=><option key={code} value={code}>{code}{name ? ` · ${name}` : ""}</option>)}
+        </select>
+      </label>
+      <label className="search"><span>Buscar</span>
+        <input value={outsideSearch} onChange={e=>setOutsideSearch(e.target.value)} placeholder="OT, equipo o plan..."/>
+      </label>
+      <div className="weekly-tracking-visible"><span>Visibles</span>
+        <b>{visibleOutsideRows.length} / {outsideRows.length}</b>
+        {filteredOutsideRows.length !== outsideRows.length && <small>{filteredOutsideRows.length} coincidencias</small>}
+      </div>
+      {(outsideAreaFilter || outsideSearch) && <button type="button" className="tf-reprogram-button" onClick={()=>{setOutsideAreaFilter("");setOutsideSearch("");}}>Limpiar filtros</button>}
+    </div>
+  );
   const outsideToggleCount = useAuditedOutside
     ? weeklyOutsideLoading ? "Consultando..."
       : weeklyOutsideError ? "Error"
@@ -809,6 +837,7 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
                       <small>Detectadas durante la semana y hasta su cierre formal</small>
                     </article>
                   </div>
+                  {outsideFilters}
                   <div className="v2-table-wrap weekly-tracking-unplanned-table">
                     <table>
                       <thead>
@@ -823,7 +852,7 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
                         </tr>
                       </thead>
                       <tbody>
-                        {(showAllWeeklyOutside ? weeklyOutside.rows : weeklyOutside.rows.slice(0,20)).map(item => (
+                        {visibleOutsideRows.map(item => (
                           <tr key={item.numero_ot}>
                             <td><b>{item.numero_ot}</b>{viewingAdjusted && !adjustmentMode && appliedIn.has(keyOT(item.numero_ot)) && <small><Badge tone="ok">Incorporada al ajuste</Badge></small>}</td>
                             {adjustmentMode && outsideCell(item)}
@@ -846,18 +875,18 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
                             <td><span className="v2-plan">{item.plan_trabajo || "—"}</span></td>
                           </tr>
                         ))}
-                        {!weeklyOutside.rows.length && (
+                        {!visibleOutsideRows.length && (
                           <tr><td colSpan={adjustmentMode ? 7 : 6} className="v2-empty">
-                            No se detectaron finalizaciones fuera de la programación de esta semana.
+                            {outsideRows.length ? "No hay OT que coincidan con los filtros." : "No se detectaron finalizaciones fuera de la programación de esta semana."}
                           </td></tr>
                         )}
                       </tbody>
                     </table>
                   </div>
-                  {weeklyOutside.rows.length > 20 && (
+                  {filteredOutsideRows.length > 20 && (
                     <button type="button" onClick={() => setShowAllWeeklyOutside(!showAllWeeklyOutside)}>
                       {showAllWeeklyOutside ? "Mostrar primeras 20"
-                        : `Mostrar todas las ${number(weeklyOutside.rows.length)} OT`}
+                        : `Mostrar todas las ${number(filteredOutsideRows.length)} OT filtradas`}
                     </button>
                   )}
                   {weeklyOutside.recortado && (
@@ -1005,6 +1034,7 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
               </article>
             </div>
 
+            {outsideFilters}
             <div className="v2-table-wrap weekly-tracking-unplanned-table">
               <table>
                 <thead>
@@ -1021,7 +1051,7 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
                   </tr>
                 </thead>
                 <tbody>
-                  {unplannedRows.map((row) => (
+                  {visibleOutsideRows.map((row) => (
                     <tr key={row.id} className={row.nueva_ultima_carga ? "unplanned-new" : ""}>
                       <td><b>{when(row.fecha_fin_orden)}</b></td>
                       <td>
@@ -1043,10 +1073,10 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
                       <td><span>{when(row.primera_deteccion_en)}</span></td>
                     </tr>
                   ))}
-                  {!unplannedRows.length && (
+                  {!visibleOutsideRows.length && (
                     <tr>
                       <td colSpan={adjustmentMode ? 9 : 8} className="v2-empty">
-                        No se han detectado OT finalizadas fuera de la programación para esta semana.
+                        {outsideRows.length ? "No hay OT que coincidan con los filtros." : "No se han detectado OT finalizadas fuera de la programación para esta semana."}
                       </td>
                     </tr>
                   )}
