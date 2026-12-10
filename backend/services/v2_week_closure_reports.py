@@ -72,11 +72,19 @@ def comment_summary(history):
         counts.update(sanitized)
     return counts.most_common()
 
-def bar(pdf,label,value,color,x,y,width):
+def bar(pdf,label,value,color,x,y,width,note=""):
     pdf.text(x,y+15,label,9,NAVY,True)
     pdf.text(x+width-70,y+15,pct(value),10,color,True)
     pdf.rect(x,y,width,11,PALE)
     if value is not None:pdf.rect(x,y,width*max(0,min(100,value))/100,11,color)
+    if note:pdf.text(x,y-12,note,8,GRAY)
+
+def ot_base(m):
+    return f"{m['done']} de {m['total']-m['annulled']} OT finalizadas / programadas elegibles"
+
+def hh_base(m):
+    label=f"{_fmt(m['done_hh'],2)} de {_fmt(m['hh'],2)} H-H finalizadas / programadas"
+    return label+" (parcial)" if m["missing"] else label
 
 def render(report,events,version):
     p=report["programming"];old,new,history=reconcile(report,events)
@@ -90,9 +98,9 @@ def render(report,events,version):
     pdf.cards([("Cumplimiento original",pct(a["ot"]),"OT del cierre oficial",AMBER,CREAM),("Cumplimiento ajustado",pct(b["ot"]),"OT de la conciliación",GREEN,MINT),("Variación",delta(a["ot"],b["ot"]),"Puntos porcentuales",BLUE,PALE),("Sustituciones aplicadas",str(applied),"Retiros e incorporaciones",GREEN,MINT)])
     pdf.section("Comparativo de cumplimiento por OT y H-H")
     y=pdf.y-27
-    bar(pdf,"OT ORIGINAL",a["ot"],AMBER,31,y,365);bar(pdf,"OT AJUSTADA",b["ot"],GREEN,445,y,365)
-    bar(pdf,"H-H ORIGINAL",a["hh_pct"],AMBER,31,y-45,365);bar(pdf,"H-H AJUSTADA",b["hh_pct"],GREEN,445,y-45,365)
-    pdf.y=y-62
+    bar(pdf,"OT ORIGINAL",a["ot"],AMBER,31,y,365,ot_base(a));bar(pdf,"OT AJUSTADA",b["ot"],GREEN,445,y,365,ot_base(b))
+    bar(pdf,"H-H ORIGINAL",a["hh_pct"],AMBER,31,y-45,365,hh_base(a));bar(pdf,"H-H AJUSTADA",b["hh_pct"],GREEN,445,y-45,365,hh_base(b))
+    pdf.y=y-69
     pdf.table(["INDICADOR","ORIGINAL","AJUSTADA","VARIACIÓN"],[
        ["OT programadas",a["total"],b["total"],b["total"]-a["total"]],["OT finalizadas",a["done"],b["done"],b["done"]-a["done"]],
        ["OT pendientes",a["pending"],b["pending"],b["pending"]-a["pending"]],["OT no verificadas",a["unknown"],b["unknown"],b["unknown"]-a["unknown"]],

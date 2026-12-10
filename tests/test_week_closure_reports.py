@@ -53,3 +53,24 @@ def test_exact_pmp_hours_and_general_report():
     pdf,_=render(report,events,"general")
     assert b"OT-111-26" in pdf and b"OT-222-26" not in pdf
     assert b"8,50" in pdf or b"8.50" in pdf
+
+def test_comparison_bars_show_numerator_and_eligible_denominator():
+    from backend.services.v2_week_closure_reports import ot_base,hh_base
+    from backend.services.v2_pdf_fallback import _esc,_fmt
+    report,events=sample()
+    events[0]["incorporada"]["hh_estimada"]=2.5
+    report["rows"].append({"numero_ot":"EXCLUDED","estado_cierre":"EXCLUIDA_OPERACION","hh_programadas":5})
+    report["rows"].append({"numero_ot":"ANNULLED","anulado":True,"hh_programadas":8})
+    old,new,_=reconcile(report,events)
+    a,b=metrics(old),metrics(new)
+    assert ot_base(a)=="1 de 2 OT finalizadas / programadas elegibles"
+    assert ot_base(b)=="2 de 2 OT finalizadas / programadas elegibles"
+    assert hh_base(a)==f"{_fmt(6,2)} de {_fmt(10,2)} H-H finalizadas / programadas"
+    assert hh_base(b)==f"{_fmt(8.5,2)} de {_fmt(8.5,2)} H-H finalizadas / programadas"
+    for version in ("general","ajustada"):
+        pdf,_=render(report,events,version)
+        for label in (ot_base(a),ot_base(b),hh_base(a),hh_base(b)):
+            assert _esc(label) in pdf
+    events[0]["incorporada"]["hh_estimada"]=None
+    _,new,_=reconcile(report,events)
+    assert hh_base(metrics(new)).endswith("(parcial)")
