@@ -17,7 +17,7 @@ def test_active_operation_exclusion_preserves_closed_rows(monkeypatch):
         monkeypatch.setattr(tracking, "_get", lambda _: {
             "programming": {"estado": state},
             "rows": [
-                {"programacion_item_id": 1, "hh_programadas": 2, "finalizado": None},
+                {"programacion_item_id": 1, "numero_ot": "OT-16378-26", "hh_programadas": 2, "finalizado": None},
                 {"programacion_item_id": 2, "hh_programadas": 3, "finalizado": False},
             ],
             "latest": {},
@@ -27,3 +27,5 @@ def test_active_operation_exclusion_preserves_closed_rows(monkeypatch):
         assert result["latest"]["total_items"] == expected
         assert result["latest"]["hh_programadas"] == (3 if expected == 1 else 5)
         assert result["latest"]["sin_coincidencia"] == expected - 1
+
+        assert result.get("excluidas_por_operacion", []) == ([{"programacion_item_id": 1, "numero_ot": "OT-16378-26"}] if state == "GUARDADA" else [])
