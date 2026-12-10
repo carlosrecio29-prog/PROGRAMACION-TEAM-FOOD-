@@ -93,3 +93,18 @@ def test_general_separates_removed_and_incorporated_with_plans_and_comments():
     for value in ["OT RETIRADAS DE LA PROGRAMACIÓN","OT INCORPORADAS A LA PROGRAMACIÓN","ANALISIS DE ACEITE","RUTINA DE FILTROS","Servicio pendiente de resultado"]:
         assert _esc(value) in pdf
     assert b"OT-222-26" not in pdf
+
+def test_general_summary_has_no_standalone_notes_page():
+    import re
+    from backend.services.v2_pdf_fallback import _esc
+    report,events=sample()
+    events[0]["incorporada"].update(hh_estimada=2.5,hh_reconstruida=True,plan_trabajo="RUTINA DE FILTROS")
+    pdf,_=render(report,events,"general")
+    assert len(re.findall(rb"/Type /Page\b",pdf))==2
+    assert b"Reconstruidas: 1 OT." in pdf
+    assert b"Movimientos: " not in pdf
+    assert b"La vista ajustada concilia" not in pdf
+    assert _esc("OT RETIRADAS DE LA PROGRAMACIÓN") in pdf
+    assert _esc("OT INCORPORADAS A LA PROGRAMACIÓN") in pdf
+    adjusted,_=render(report,events,"ajustada")
+    assert b"Movimientos: " in adjusted
