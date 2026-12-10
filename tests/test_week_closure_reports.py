@@ -21,7 +21,8 @@ def test_reports_have_comments_and_general_has_no_order_numbers():
     report,events=sample()
     general,name=render(report,events,"general")
     assert general.startswith(b"%PDF") and name.endswith("_general.pdf")
-    assert b"Falta de repuesto" in general and b"OT-111-26" not in general and b"OT-333-26" not in general
+    assert b"Falta de repuesto" in general and b"OT-111-26" in general and b"OT-333-26" in general
+    assert b"OT-222-26" not in general and b"CUMPLIMIENTO POR" not in general
     adjusted,name=render(report,events,"ajustada")
     assert adjusted.startswith(b"%PDF") and name.endswith("_ajustada.pdf")
     assert b"OT-111-26" in adjusted and b"OT-333-26" in adjusted and b"Falta de repuesto" in adjusted
@@ -31,3 +32,23 @@ def test_reversal_does_not_inflate_closed_result():
     events.append({**events[0],"id":2,"reversion_de":1,"motivo":"Disponible"})
     a,b,h=reconcile(report,events)
     assert metrics(a)==metrics(b) and h[0]["motivo_reincorporacion"]=="Disponible"
+
+
+def test_exact_pmp_hours_and_general_report():
+    from backend.services.v2_reprogramming_hours import resolve_hours
+    row={"numero_ot":"OT-333-26","activo_codigo":"BA-X","plan_trabajo":"33-RUTINA","periodo_origen":"2026-12-01","hh_estimada":None}
+    master={"numero_ot":"OT-333-26","activo_codigo":"BA-X","plan_clave_software":"33-RUTINA","periodo":date(2026,12,1),"especialidad":"MEC","es_operacion":False,"hh":2.5,"minutos":75,"personas":2}
+    enriched=resolve_hours(row,[master],"MEC")
+    assert enriched["hh_estimada"]==2.5
+    assert resolve_hours(row,[master,master],"MEC")["hh_estimada"] is None
+    assert resolve_hours(row,[{**master,"es_operacion":True}],"MEC")["hh_estimada"] is None
+    assert resolve_hours(row,[master],"ELE")["hh_estimada"] is None
+    assert resolve_hours({**row,"hh_estimada":1},[master],"MEC")["hh_estimada"]==1
+    report,events=sample()
+    events[0]["incorporada"]={**events[0]["incorporada"],**enriched,"hh_reconstruida":True}
+    _,adjusted,_=reconcile(report,events)
+    assert metrics(adjusted)["hh_pct"]==100
+    assert metrics(adjusted)["hh"]==8.5
+    pdf,_=render(report,events,"general")
+    assert b"OT-111-26" in pdf and b"OT-222-26" not in pdf
+    assert b"8,50" in pdf or b"8.50" in pdf

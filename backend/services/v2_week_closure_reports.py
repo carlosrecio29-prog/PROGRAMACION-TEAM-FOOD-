@@ -5,6 +5,7 @@ import re
 from sqlalchemy import text
 from backend.database import get_engine
 from backend.services.v2_closure_service import get_week_closure
+from backend.services.v2_reprogramming_hours import enrich_events
 from backend.services.v2_pdf_fallback import _PDF, _fmt, GREEN, MINT, AMBER, CREAM, BLUE, PALE, NAVY, GRAY, LINE, NAMES, SPECIALTY_FILENAMES
 
 def key(value):
@@ -98,26 +99,51 @@ def render(report,events,version):
        ["OT anuladas",a["annulled"],b["annulled"],b["annulled"]-a["annulled"]],
        ["H-H conocidas programadas",_fmt(a["hh"],2),_fmt(b["hh"],2),_fmt(b["hh"]-a["hh"],2)],
        ["H-H conocidas finalizadas",_fmt(a["done_hh"],2),_fmt(b["done_hh"],2),_fmt(b["done_hh"]-a["done_hh"],2)],
+       ["Cumplimiento H-H",pct(a["hh_pct"]),pct(b["hh_pct"]),delta(a["hh_pct"],b["hh_pct"])],
        ["OT sin dato H-H",a["missing"],b["missing"],b["missing"]-a["missing"]]], [300,159,159,161],row_height=19)
     pdf.paragraph(f"Movimientos: {applied} aplicados, {reversed_count} reincorporados y {conflicts} en revisión. Se excluyen anulaciones y OPERACIÓN del porcentaje. Las H-H desconocidas no se estiman.")
+    reconstructed=sum(bool(r.get("hh_reconstruida")) for r in new)
+    if reconstructed:
+        pdf.paragraph(f"H-H reconstruidas para {reconstructed} OT desde el PMP maestro vigente: minutos x personas / 60. No estaban guardadas al registrar la sustitución; no corresponden a horas reales medidas.",maxchars=115)
     pdf.paragraph("La vista ajustada concilia el cierre oficial con las incorporaciones confirmadas al guardar la sustitución. No modifica el cierre ni el Backlog. Una sustitución en conflicto no incrementa el cumplimiento.")
-    pdf.new_page()
-    pdf.section("Cumplimiento por área")
-    groups=defaultdict(lambda:[[],[]])
-    for i,rows in enumerate((old,new)):
-        for row in rows:groups[key(row.get("area_codigo")) or "SIN ÁREA"][i].append(row)
-    for area,(aa,bb) in sorted(groups.items()):
-        pdf.ensure(56);ma,mb=metrics(aa),metrics(bb);pdf.text(31,pdf.y,area,10,NAVY,True);pdf.y-=25
-        bar(pdf,"Original",ma["ot"],AMBER,31,pdf.y,365);bar(pdf,"Ajustada",mb["ot"],GREEN,445,pdf.y,365);pdf.y-=26
     if version=="general":
-        pdf.y-=8;pdf.section("Motivos de los cambios", "Comentarios registrados agrupados; sin identificación individual de órdenes.")
-        reasons=comment_summary(history)
-        if not reasons:pdf.paragraph("Sin comentarios de sustituciones aplicadas.")
-        for reason,count in reasons[:6]:
-            pdf.ensure(34);pdf.text(31,pdf.y,f"{count} sustitución(es)",9,GREEN,True);pdf.y-=15
-            pdf.paragraph(reason if len(reason)<=300 else reason[:297]+"...",maxchars=110);pdf.y-=7
-        if len(reasons)>6:pdf.paragraph(f"{len(reasons)-6} motivos adicionales disponibles en el cierre ajustado.")
+        pdf.new_page()
+        pdf.section("Justificación de la reprogramación", "Solo OT modificadas: retiro, incorporación, comentarios y estado de la sustitución.")
+        if not history:pdf.paragraph("No hay sustituciones registradas.")
+        # Present shared comments once, with explicit affected pairs; each
+        # individual comment remains attached to its corresponding OT.
+        groups={}
+        for c in history:
+            o=c.get("retirada") or {};i=c.get("incorporada") or {}
+            general=clean(o.get("comentario_general") or i.get("comentario_general"))
+            groups.setdefault(general,[]).append(c)
+        for general,entries in groups.items():
+            pdf.ensure(55)
+            if general:pdf.paragraph("Comentario general: "+general,maxchars=115)
+            for c in entries:
+                o=c.get("retirada") or {};i=c.get("incorporada") or {}
+                pdf.ensure(58)
+                pdf.text(31,pdf.y,f"Retirada: {c['ot_retirada']}   /   Incorporada: {c['ot_incorporada']}   |   {c['resultado']}",10,NAVY,True)
+                pdf.y-=16
+                pdf.paragraph("H-H retirada: "+("Sin dato" if o.get("hh_programadas") is None else _fmt(o["hh_programadas"],2))+"   /   H-H incorporada: "+("Sin dato" if i.get("hh_estimada") is None else _fmt(i["hh_estimada"],2)),size=8)
+                individual=False
+                for label,value in (("Comentario retiro "+c["ot_retirada"],o.get("comentario_retiro")),("Comentario incorporación "+c["ot_incorporada"],i.get("comentario_incorporacion"))):
+                    if clean(value):
+                        pdf.paragraph(label+": "+clean(value),maxchars=115);individual=True
+                if not general and not individual:
+                    pdf.paragraph("Comentario: "+(clean(c.get("motivo")) or "Sin comentario"),maxchars=115)
+                if c.get("motivo_reincorporacion"):pdf.paragraph("Reincorporación: "+clean(c["motivo_reincorporacion"]),maxchars=115)
+                pdf.y-=5;pdf.rule(31,pdf.y,810,pdf.y,LINE);pdf.y-=13
+            pdf.y-=7
     else:
+        pdf.new_page()
+        pdf.section("Cumplimiento por área")
+        groups=defaultdict(lambda:[[],[]])
+        for i,rows in enumerate((old,new)):
+            for row in rows:groups[key(row.get("area_codigo")) or "SIN ÁREA"][i].append(row)
+        for area,(aa,bb) in sorted(groups.items()):
+            pdf.ensure(56);ma,mb=metrics(aa),metrics(bb);pdf.text(31,pdf.y,area,10,NAVY,True);pdf.y-=25
+            bar(pdf,"Original",ma["ot"],AMBER,31,pdf.y,365);bar(pdf,"Ajustada",mb["ot"],GREEN,445,pdf.y,365);pdf.y-=26
         pdf.new_page();pdf.section("Órdenes retiradas e incorporadas", "Trazabilidad de todos los movimientos, con comentarios registrados íntegros.")
         if not history:pdf.paragraph("No hay sustituciones registradas.")
         for c in history:
@@ -150,4 +176,5 @@ def export_closed_week_version(year,month,programming_id,version):
           SELECT id,item_retirado_id,ot_retirada,ot_incorporada,retirada,incorporada,motivo,registrado_en,reversion_de
           FROM programacion.reprogramacion_semanal_evento_v2 WHERE programacion_id=:id ORDER BY registrado_en,id
         """),{"id":programming_id}).mappings()]
+        events=enrich_events(conn,events,p["especialidad"])
     return render(report,events,version)
