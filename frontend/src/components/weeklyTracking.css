@@ -414,3 +414,5 @@
 @media(max-width:520px){.tf-plan-view-switch{width:100%}.tf-plan-view-switch button{flex:1}.tf-plan-view-copy{min-width:0}}
 
 .tf-withdrawal-history{border-color:#dce7ef;background:#fff}.tf-withdrawal-history .v2-section-head{align-items:center;flex-wrap:wrap}.tf-withdrawal-table{max-height:440px}.tf-withdrawal-comment{min-width:220px;max-width:440px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}.tf-withdrawal-comment small{margin-top:6px;color:#62788b}.tf-version-hh-warning{white-space:normal;color:#89591e!important}.tf-withdrawal-history .tf-reprogram-hint{padding:10px}
+
+.weekly-tracking-board-actions{flex-wrap:wrap}.weekly-tracking-board-actions button.tf-export-general{background:#176c48;border-color:#176c48;color:#fff}.weekly-tracking-board-actions button.tf-export-general:hover:not(:disabled){background:#125638}
