@@ -1,0 +1,2 @@
+# Filtros independientes de OT fuera de programación
+Área y búsqueda OT/equipo/plan para fuente auditada y legado. Filtra todos los registros recibidos antes del límite visual de 20; mantiene total de ejecución, selecciones y comentarios sin cambios. Reinicia filtros al cambiar semana o especialidad. No modifica datos ni API.
