@@ -31,7 +31,7 @@ def _apply(data: dict[str, Any], overrides: dict[int, dict[str, Any]]) -> dict[s
     data["by_area"]=[{**v,"area_codigo":k,"avance_ot_pct":round(v["finalizadas"]*100/(v["programadas"]-v["anuladas"]),1) if v["programadas"]!=v["anuladas"] else 0,"avance_hh_pct":round(v["hh_finalizadas"]*100/(v["hh_programadas"]-v["hh_anuladas"]),1) if v["hh_programadas"]!=v["hh_anuladas"] else 0,"sin_coincidencia":v["programadas"]-v["finalizadas"]-v["pendientes"]-v["anuladas"]} for k,v in by_area.items()]
     finalized=sum(r["finalizado"] is True for r in rows); pending=sum(r["finalizado"] is False for r in rows); annulled=sum(bool(r["anulado"]) for r in rows); hh_finalized=sum(float(r.get("hh_programadas") or 0) for r in rows if r["finalizado"] is True); hh_annulled=sum(float(r.get("hh_programadas") or 0) for r in rows if r["anulado"]); hh_total=sum(float(r.get("hh_programadas") or 0) for r in rows)
     if data.get("latest"):
-        data["latest"].update({"finalizados":finalized,"pendientes":pending,"anuladas":annulled,"sin_coincidencia":len(rows)-finalized-pending-annulled,"hh_finalizadas":round(hh_finalized,2),"hh_anuladas":round(hh_annulled,2),"avance_ot_pct":round(finalized*100/(len(rows)-annulled),1) if len(rows)!=annulled else 0,"avance_hh_pct":round(hh_finalized*100/(hh_total-hh_annulled),1) if hh_total!=hh_annulled else 0})
+        data["latest"].update({"total_items":len(rows),"hh_programadas":round(hh_total,2),"hh_pendientes":round(sum(float(r.get("hh_programadas") or 0) for r in rows if r["finalizado"] is False),2),"finalizados":finalized,"pendientes":pending,"anuladas":annulled,"sin_coincidencia":len(rows)-finalized-pending-annulled,"hh_finalizadas":round(hh_finalized,2),"hh_anuladas":round(hh_annulled,2),"avance_ot_pct":round(finalized*100/(len(rows)-annulled),1) if len(rows)!=annulled else 0,"avance_hh_pct":round(hh_finalized*100/(hh_total-hh_annulled),1) if hh_total!=hh_annulled else 0})
     return data
 
 def get_week_tracking(programming_id:int) -> dict[str,Any]:
@@ -39,6 +39,21 @@ def get_week_tracking(programming_id:int) -> dict[str,Any]:
     with get_engine().connect() as conn:
         rows=[dict(r) for r in conn.execute(text("""SELECT sm.programacion_item_id,sm.estado,sm.comentario AS comentario_manual,sm.actualizado_por AS manual_actualizado_por,sm.actualizado_en AS manual_actualizado_en FROM programacion.seguimiento_estado_manual_v2 sm JOIN programacion.programacion_item_v2 pi ON pi.id=sm.programacion_item_id WHERE pi.programacion_id=:id"""),{"id":programming_id}).mappings()]
         audit=[dict(r) for r in conn.execute(text("""SELECT a.programacion_item_id,a.estado_anterior,a.estado_nuevo,a.comentario,a.actor,a.registrado_en FROM programacion.seguimiento_estado_manual_auditoria_v2 a JOIN programacion.programacion_item_v2 pi ON pi.id=a.programacion_item_id WHERE pi.programacion_id=:id ORDER BY a.registrado_en DESC,a.id DESC LIMIT 100"""),{"id":programming_id}).mappings()]
+        # Current source classification supersedes the active tracking display only.
+        # Keep saved programming and closed snapshots intact.
+        if data.get("programming", {}).get("estado") == "GUARDADA":
+            excluded = set(conn.execute(text("""
+                SELECT pi.id
+                FROM programacion.programacion_item_v2 pi
+                JOIN programacion.programacion_semanal_v2 ps ON ps.id=pi.programacion_id
+                JOIN programacion.orden_mantenimiento o ON o.id=pi.orden_mantenimiento_id
+                JOIN programacion.google_sheet_ot_estado_v2 gs
+                  ON gs.numero_ot=upper(btrim(o.numero_ot))
+                 AND gs.periodo=date_trunc('month',ps.semana_inicio)::date
+                 AND gs.especialidad=ps.especialidad
+                WHERE pi.programacion_id=:id AND gs.es_operacion=true
+            """), {"id":programming_id}).scalars())
+            data["rows"] = [row for row in data.get("rows", []) if row["programacion_item_id"] not in excluded]
     data["manual_audit"]=audit
     return _apply(data,{int(r["programacion_item_id"]):r for r in rows})
 
