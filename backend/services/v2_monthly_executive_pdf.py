@@ -206,6 +206,7 @@ def _cover(c, year, month, issue_date, code, cek_logo, team_logo, complete):
     _text(c, W/2, 485, "Consolidado mensual de programación,", 14, NAVY, True, "center")
     _text(c, W/2, 466, "cumplimiento y backlog", 14, NAVY, True, "center")
     _text(c, W/2, 438, "Planta Barranquilla  |  Team Foods", 11, MUTED, False, "center")
+    _text(c, W/2, 416, "CONSOLIDADO · TODAS LAS ESPECIALIDADES", 10, NAVY, True, "center")
 
     # Franja de planta vectorial y líneas técnicas, en lugar de fotografía no verificable.
     c.setFillColor(LIGHT)
@@ -252,6 +253,7 @@ def _footer(c, page_number, code, issue_date):
 def _page(c, page_number, kicker, title, subtitle, code, issue_date):
     c.setFillColor(WHITE)
     c.rect(0, 0, W, H, fill=1, stroke=0)
+    _text(c, LEFT, 808, "TODAS LAS ESPECIALIDADES", 8, NAVY, True)
     _text(c, RIGHT, 808, "C.E.K / TEAM FOODS   ·   INFORME GERENCIAL",
           8, NAVY, True, "right")
     c.setStrokeColor(BORDER)

@@ -1168,13 +1168,25 @@ def export_weekly_pdf(programming_id:int)->tuple[bytes,str]:
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
     from reportlab.lib.units import mm
     from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
-    header,rows=_report_data(programming_id);out=BytesIO();doc=SimpleDocTemplate(out,pagesize=landscape(A4),leftMargin=8*mm,rightMargin=8*mm,topMargin=8*mm,bottomMargin=8*mm,title="Programación semanal de mantenimiento")
+    from backend.services.v2_pdf_fallback import NAMES, SPECIALTY_FILENAMES
+    header,rows=_report_data(programming_id)
+    code=str(header["especialidad"]).strip().upper()
+    specialty=NAMES.get(code,code)
+    out=BytesIO();doc=SimpleDocTemplate(out,pagesize=landscape(A4),leftMargin=8*mm,rightMargin=8*mm,topMargin=8*mm,bottomMargin=8*mm,title=f"Programación semanal de mantenimiento - {specialty}")
     styles=getSampleStyleSheet();title_style=ParagraphStyle("Title2",parent=styles["Heading1"],fontName="Helvetica-Bold",fontSize=15,leading=18,textColor=colors.HexColor("#17365D"),alignment=TA_CENTER);sub_style=ParagraphStyle("Sub2",parent=styles["Normal"],fontSize=8,leading=10,textColor=colors.HexColor("#4B5563"),alignment=TA_CENTER);cell=ParagraphStyle("Cell2",parent=styles["Normal"],fontSize=5.8,leading=7);cell_center=ParagraphStyle("CellCenter2",parent=cell,alignment=TA_CENTER);bold=ParagraphStyle("Bold2",parent=cell,fontName="Helvetica-Bold")
-    story=[Paragraph("PROGRAMACIÓN SEMANAL DE MANTENIMIENTO",title_style),Paragraph(f"Semana {header['semana_inicio']:%d/%m/%Y} al {header['semana_fin']:%d/%m/%Y} &nbsp;|&nbsp; Especialidad: <b>{header['especialidad']}</b>",sub_style),Spacer(1,3*mm)]
+    story=[Paragraph("PROGRAMACIÓN SEMANAL DE MANTENIMIENTO",title_style),Paragraph(f"Semana {header['semana_inicio']:%d/%m/%Y} al {header['semana_fin']:%d/%m/%Y} &nbsp;|&nbsp; Especialidad: <b>{specialty}</b>",sub_style),Spacer(1,3*mm)]
     summary=[[Paragraph("H-H BRUTAS",bold),Paragraph("META PREVENTIVO",bold),Paragraph("H-H PROGRAMADAS",bold),Paragraph("RESERVA CORRECTIVO",bold),Paragraph("ACTIVIDADES",bold)],[f"{float(header['hh_disponibles'] or 0):.1f}",f"{float(header['hh_objetivo'] or 0):.1f}",f"{float(header['hh_programadas'] or 0):.1f}",f"{float(header['hh_reserva'] or 0):.1f}",str(int(header['items'] or 0))]]
     st=Table(summary,colWidths=[52*mm]*5,rowHeights=[7*mm,8*mm]);st.setStyle(TableStyle([("BACKGROUND",(0,0),(-1,0),colors.HexColor("#F3F6FA")),("BACKGROUND",(0,1),(-1,1),colors.HexColor("#D9EAF7")),("TEXTCOLOR",(0,0),(-1,-1),colors.HexColor("#17365D")),("FONTNAME",(0,1),(-1,1),"Helvetica-Bold"),("FONTSIZE",(0,1),(-1,1),12),("ALIGN",(0,0),(-1,-1),"CENTER"),("VALIGN",(0,0),(-1,-1),"MIDDLE"),("GRID",(0,0),(-1,-1),0.35,colors.HexColor("#C9D6E3"))]));story.extend([st,Spacer(1,2*mm),Paragraph("Criterio: 80% de las H-H brutas se consideran H-H efectivas; el 20% inicial corresponde a alistamiento y otros tiempos operativos. De las H-H efectivas se reserva 80% para preventivo y 20% para correctivo/reserva.",sub_style),Spacer(1,4*mm)])
     def pp(v,style=cell):return Paragraph(escape(str(v or "")),style)
     data=[[pp(x,bold) for x in ["OT","Área","Equipo","Descripción","Plan de trabajo","Condición","Pers.","Min","H-H"]]]
     for row in rows:data.append([pp(row.get("numero_ot") or "SIN ASIGNAR",cell_center),pp(row.get("area_nombre") or row.get("area_codigo")),pp(row.get("activo_codigo")),pp(row.get("activo_descripcion")),pp(row.get("plan_trabajo")),pp(row.get("condicion")),pp("" if row.get("personas") is None else f"{float(row['personas']):.0f}",cell_center),pp("" if row.get("tiempo_min") is None else f"{float(row['tiempo_min']):.0f}",cell_center),pp("" if row.get("hh_programadas") is None else f"{float(row['hh_programadas']):.1f}",cell_center)])
-    table=Table(data,colWidths=[24*mm,28*mm,27*mm,44*mm,55*mm,30*mm,10*mm,12*mm,12*mm],repeatRows=1);table.setStyle(TableStyle([("BACKGROUND",(0,0),(-1,0),colors.HexColor("#2F75B5")),("TEXTCOLOR",(0,0),(-1,0),colors.white),("VALIGN",(0,0),(-1,-1),"TOP"),("GRID",(0,0),(-1,-1),0.25,colors.HexColor("#D9E2F3")),("ROWBACKGROUNDS",(0,1),(-1,-1),[colors.white,colors.HexColor("#F8FAFC")]),("LEFTPADDING",(0,0),(-1,-1),2.5),("RIGHTPADDING",(0,0),(-1,-1),2.5),("TOPPADDING",(0,0),(-1,-1),2.5),("BOTTOMPADDING",(0,0),(-1,-1),2.5)]));story.append(table);doc.build(story);out.seek(0)
-    return out.getvalue(),f"programacion_{header['especialidad']}_{header['semana_inicio']:%Y%m%d}_{header['semana_fin']:%Y%m%d}.pdf"
+    table=Table(data,colWidths=[24*mm,28*mm,27*mm,44*mm,55*mm,30*mm,10*mm,12*mm,12*mm],repeatRows=1);table.setStyle(TableStyle([("BACKGROUND",(0,0),(-1,0),colors.HexColor("#2F75B5")),("TEXTCOLOR",(0,0),(-1,0),colors.white),("VALIGN",(0,0),(-1,-1),"TOP"),("GRID",(0,0),(-1,-1),0.25,colors.HexColor("#D9E2F3")),("ROWBACKGROUNDS",(0,1),(-1,-1),[colors.white,colors.HexColor("#F8FAFC")]),("LEFTPADDING",(0,0),(-1,-1),2.5),("RIGHTPADDING",(0,0),(-1,-1),2.5),("TOPPADDING",(0,0),(-1,-1),2.5),("BOTTOMPADDING",(0,0),(-1,-1),2.5)]));story.append(table)
+    def specialty_footer(canvas,doc_obj):
+        canvas.saveState()
+        canvas.setFont("Helvetica-Bold",7)
+        canvas.setFillColor(colors.HexColor("#17365D"))
+        canvas.drawString(8*mm,4*mm,f"ESPECIALIDAD: {specialty}")
+        canvas.drawRightString(landscape(A4)[0]-8*mm,4*mm,f"Página {doc_obj.page}")
+        canvas.restoreState()
+    doc.build(story,onFirstPage=specialty_footer,onLaterPages=specialty_footer);out.seek(0)
+    return out.getvalue(),f"programacion_{SPECIALTY_FILENAMES.get(code,code.lower())}_{header['semana_inicio']:%Y%m%d}_{header['semana_fin']:%Y%m%d}.pdf"
