@@ -391,9 +391,9 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
   }
   function outsideCell(row) {
     const key = keyOT(row.numero_ot);
-    return <td>{appliedIn.has(key) ? <Badge tone="ok">Incorporada al ajuste</Badge> : <>
-      <label><input type="checkbox" checked={include.includes(key)} disabled={reprogrammingBusy || !eligibleIn.has(key)} onChange={() => toggleInclusion(row)}/> Añadir</label>
-      {include.includes(key) && <textarea aria-label={"Comentario incorporación " + key} maxLength={300} value={inComments[key] || ""} onChange={e => setInComments(prev => ({...prev,[key]:e.target.value}))} placeholder="Comentario opcional por OT" rows={2}/>}
+    return <td className="tf-reprogram-cell">{appliedIn.has(key) ? <Badge tone="ok">Incorporada al ajuste</Badge> : <>
+      <label className={"tf-reprogram-pick add"+(include.includes(key)?" selected":"")}><input type="checkbox" checked={include.includes(key)} disabled={reprogrammingBusy || !eligibleIn.has(key)} onChange={() => toggleInclusion(row)}/> Añadir</label>
+      {include.includes(key) && <textarea className="tf-reprogram-row-note" aria-label={"Comentario incorporación " + key} maxLength={300} value={inComments[key] || ""} onChange={e => setInComments(prev => ({...prev,[key]:e.target.value}))} placeholder="Comentario opcional por OT" rows={2}/>}
     </>}</td>;
   }
   const unplanned = tracking?.unplanned || {};
@@ -660,7 +660,7 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
                   {showUnplanned ? "Ocultar OT fuera de programación" : "Ver OT fuera de programación"} · {outsideToggleCount}
                 </button>
                 {accessRole === "admin" && id && (
-                  <button type="button" aria-expanded={reprogrammingOpenId === id}
+                  <button type="button" className={"tf-reprogram-toggle"+(reprogrammingOpenId === id?" active":"")} aria-expanded={reprogrammingOpenId === id}
                     onClick={() => { const next = reprogrammingOpenId === id ? null : id; setReprogrammingOpenId(next); if (next && !closed) {setShowUnplanned(true); setShowAllWeeklyOutside(true);} }}>
                     {reprogrammingOpenId === id ? "Ocultar reprogramación" : closed ? "Ver reprogramación" : "Reprogramar semana"}
                   </button>
@@ -672,31 +672,70 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
             </div>
 
             {accessRole === "admin" && id && reprogrammingOpenId === id && (
-              <section className="v2-panel">
-                <h4>{closed ? "Reprogramación · solo lectura" : "Modo reprogramación"}</h4>
-                <p>Marca las OT pendientes en Programación de la semana y las finalizadas que entran en OT fuera de programación. Se sustituyen una por una según el orden en que las selecciones.</p>
-                {reprogrammingError && <p className="v2-warning" role="alert">{reprogrammingError}</p>}
-                {!adjustment && !reprogrammingError && <p>Consultando ajustes…</p>}
-                {adjustment && <>
-                  <p><b>Original: {adjustment.original_resumen.cumplimiento_ot ?? "—"}% · Ajustada: {adjustment.ajustada_resumen.cumplimiento_ot ?? "—"}%</b> (los indicadores oficiales no cambian).</p>
-                  {!!adjustment.conflictos.length && <p className="v2-warning">Hay ajustes que requieren revisión en el historial.</p>}
-                </>}
+              <section className="v2-panel tf-reprogram-panel" aria-label="Reprogramación semanal">
+                <header className="tf-reprogram-header">
+                  <div className="tf-reprogram-heading">
+                    <span className="tf-reprogram-symbol" aria-hidden="true">⇄</span>
+                    <div><span className="v2-kicker">GESTIÓN DE CAMBIOS · SEGUIMIENTO SEMANAL</span>
+                      <h3>{closed ? "Reprogramación semanal" : "Reprogramar semana"}</h3>
+                      <p>Selecciona las OT que salen y las que entran directamente en las tablas.</p>
+                    </div>
+                  </div>
+                  <div className="tf-reprogram-header-actions">
+                    <Badge tone={closed ? undefined : "ok"}>{closed ? "SOLO LECTURA" : "MODO REPROGRAMACIÓN"}</Badge>
+                    <button type="button" className="tf-reprogram-button" aria-expanded={historyOpen} onClick={()=>setHistoryOpen(v=>!v)}>{historyOpen ? "Ocultar historial" : "Historial y reincorporación"}</button>
+                  </div>
+                </header>
+                {reprogrammingError && <p className="tf-reprogram-alert" role="alert">{reprogrammingError}</p>}
+                {!adjustment && !reprogrammingError && <p className="tf-reprogram-hint">Consultando ajustes…</p>}
+                <div className="tf-reprogram-kpis">
+                  <article className="tf-reprogram-kpi original">
+                    <span>Cumplimiento original</span>
+                    <strong>{adjustment?.original_resumen.cumplimiento_ot == null ? "—" : fmt(adjustment.original_resumen.cumplimiento_ot)+"%"}</strong>
+                    <div className="tf-reprogram-meter"><i style={{width: Math.max(0,Math.min(100,adjustment?.original_resumen.cumplimiento_ot || 0))+"%"}}/></div>
+                    <small>Plan oficial · sin modificaciones</small>
+                  </article>
+                  <article className="tf-reprogram-kpi adjusted">
+                    <span>Cumplimiento ajustado</span>
+                    <strong>{adjustment?.ajustada_resumen.cumplimiento_ot == null ? "—" : fmt(adjustment.ajustada_resumen.cumplimiento_ot)+"%"}</strong>
+                    <div className="tf-reprogram-meter"><i style={{width: Math.max(0,Math.min(100,adjustment?.ajustada_resumen.cumplimiento_ot || 0))+"%"}}/></div>
+                    <small>Conciliación guardada</small>
+                  </article>
+                  {adjustmentMode && <>
+                    <article className="tf-reprogram-kpi remove"><span>OT a retirar</span><strong>{withdraw.length}<em>OT</em></strong><small>Seleccionadas en programación</small></article>
+                    <article className="tf-reprogram-kpi add"><span>OT a incorporar</span><strong>{include.length}<em>OT</em></strong><small>Seleccionadas fuera de programación</small></article>
+                  </>}
+                </div>
+                {adjustment && !!adjustment.conflictos.length && <p className="tf-reprogram-alert">Hay ajustes que requieren revisión en el historial.</p>}
                 {adjustmentMode && <>
-                  <div style={{display:"flex",gap:12,flexWrap:"wrap"}}>
-                    <b>{withdraw.length} OT a retirar</b><b>{include.length} OT a incorporar</b>
-                    <button type="button" onClick={()=>setShowOriginalPlan(v=>!v)}>{showOriginalPlan ? "Ver ajustada" : "Ver original"}</button>
+                  <div className="tf-reprogram-toolbar">
+                    <div className="tf-reprogram-steps"><span><b>1</b> Retirar pendientes</span><span><b>2</b> Incorporar finalizadas</span><span><b>3</b> Justificar y guardar</span></div>
+                    <div className="tf-reprogram-switch" role="group" aria-label="Vista de programación">
+                      <button type="button" aria-pressed={!showOriginalPlan} className={!showOriginalPlan?"active":""} onClick={()=>setShowOriginalPlan(false)}>Ajustada</button>
+                      <button type="button" aria-pressed={showOriginalPlan} className={showOriginalPlan?"active":""} onClick={()=>setShowOriginalPlan(true)}>Original</button>
+                    </div>
                   </div>
-                  <label>Comentario general (opcional si registras comentarios individuales)
-                    <textarea maxLength={300} rows={2} value={generalComment} onChange={e=>setGeneralComment(e.target.value)} placeholder="Motivo común para todas las sustituciones"/>
-                  </label>
-                  {withdraw.length > 0 && <p>Correspondencia: {withdraw.map((v,i) => (adjustment?.retiros.find(r=>Number(r.programacion_item_id)===v)?.numero_ot || v) + " → " + (include[i] || "por seleccionar")).join(" · ")}</p>}
-                  <label><input type="checkbox" checked={confirmedAdjustment} onChange={e=>setConfirmedAdjustment(e.target.checked)}/> Confirmo que las OT incorporadas se ejecutaron en este corte.</label>
-                  <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
-                    <button type="button" className="v2-primary" disabled={!batchReady || !confirmedAdjustment || reprogrammingBusy} onClick={saveAdjustmentBatch}>{reprogrammingBusy ? "Guardando…" : "Guardar sustituciones"}</button>
-                    <button type="button" disabled={reprogrammingBusy} onClick={()=>{setWithdraw([]);setInclude([]);setOutComments({});setInComments({});setGeneralComment("");setConfirmedAdjustment(false);}}>Limpiar selección</button>
+                  <div className="tf-reprogram-editor">
+                    <label className="tf-reprogram-field"><span>Comentario general <small>Opcional si justificas cada sustitución</small></span>
+                      <textarea maxLength={300} rows={3} value={generalComment} onChange={e=>setGeneralComment(e.target.value)} placeholder="Escribe el motivo común para los cambios seleccionados…"/>
+                      <small className="tf-reprogram-char">{generalComment.length}/300</small>
+                    </label>
+                    <div className="tf-reprogram-confirm">
+                      <span className="tf-reprogram-field-title">Validación del ajuste</span>
+                      <p className={"tf-reprogram-balance "+(withdraw.length!==include.length?"unequal":withdraw.length>0?"equal":"")}>{withdraw.length!==include.length ? "Selecciona la misma cantidad de OT para retirar e incorporar." : withdraw.length>0 ? "Cantidades equilibradas · "+withdraw.length+" sustitución(es)." : "Aún no hay órdenes seleccionadas."}</p>
+                      <label className="tf-reprogram-check"><input type="checkbox" checked={confirmedAdjustment} onChange={e=>setConfirmedAdjustment(e.target.checked)}/><span>Confirmo que las OT incorporadas se ejecutaron en este corte.</span></label>
+                      <small>La programación original y los indicadores oficiales se conservan.</small>
+                    </div>
                   </div>
+                  {withdraw.length > 0 && <div className="tf-reprogram-pairs"><span>Correspondencia de sustituciones · por orden de selección</span><div>{withdraw.map((v,i) => <div className="tf-reprogram-pair" key={v}><b>{adjustment?.retiros.find(r=>Number(r.programacion_item_id)===v)?.numero_ot || v}</b><span aria-hidden="true">→</span><b>{include[i] || "Por seleccionar"}</b></div>)}</div></div>}
+                  <footer className="tf-reprogram-footer">
+                    <div><b>{withdraw.length} retiro(s) · {include.length} incorporación(es)</b><small>Los cambios solo se registran al guardar.</small></div>
+                    <div className="tf-reprogram-footer-actions">
+                      <button type="button" className="tf-reprogram-button" disabled={reprogrammingBusy} onClick={()=>{setWithdraw([]);setInclude([]);setOutComments({});setInComments({});setGeneralComment("");setConfirmedAdjustment(false);}}>Limpiar selección</button>
+                      <button type="button" className="tf-reprogram-button primary" disabled={!batchReady || !confirmedAdjustment || reprogrammingBusy} onClick={saveAdjustmentBatch}>{reprogrammingBusy ? "Guardando…" : "Guardar sustituciones"}</button>
+                    </div>
+                  </footer>
                 </>}
-                <button type="button" onClick={()=>setHistoryOpen(v=>!v)}>{historyOpen ? "Ocultar historial" : "Ver historial y reincorporar"}</button>
                 {historyOpen && <WeeklyReprogramming key={id + ":" + reprogrammingRevision} programmingId={id} closed={closed} refreshKey={latest?.id} historyOnly onChanged={()=>setReprogrammingRevision(v=>v+1)}/>}
               </section>
             )}
@@ -864,9 +903,9 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
                           </select>}
                           {row.origen_estado === "MANUAL" && <small>Manual</small>}
                         </td>
-                        {adjustmentMode && <td>{row.programacion_item_id != null && eligibleOut.has(Number(row.programacion_item_id)) ? <>
-                          <label><input type="checkbox" checked={withdraw.includes(Number(row.programacion_item_id))} disabled={reprogrammingBusy} onChange={()=>toggleWithdrawal(row)}/> Quitar</label>
-                          {withdraw.includes(Number(row.programacion_item_id)) && <textarea aria-label={"Comentario retiro " + row.numero_ot} rows={2} maxLength={300} placeholder="Comentario opcional por OT" value={outComments[row.programacion_item_id] || ""} onChange={e=>setOutComments(prev=>({...prev,[row.programacion_item_id]:e.target.value}))}/>}
+                        {adjustmentMode && <td className="tf-reprogram-cell">{row.programacion_item_id != null && eligibleOut.has(Number(row.programacion_item_id)) ? <>
+                          <label className={"tf-reprogram-pick remove"+(withdraw.includes(Number(row.programacion_item_id))?" selected":"")}><input type="checkbox" checked={withdraw.includes(Number(row.programacion_item_id))} disabled={reprogrammingBusy} onChange={()=>toggleWithdrawal(row)}/> Quitar</label>
+                          {withdraw.includes(Number(row.programacion_item_id)) && <textarea className="tf-reprogram-row-note" aria-label={"Comentario retiro " + row.numero_ot} rows={2} maxLength={300} placeholder="Comentario opcional por OT" value={outComments[row.programacion_item_id] || ""} onChange={e=>setOutComments(prev=>({...prev,[row.programacion_item_id]:e.target.value}))}/>}
                         </> : "—"}</td>}
                       </tr>
                     );

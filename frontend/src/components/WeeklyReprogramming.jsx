@@ -55,7 +55,7 @@ export default function WeeklyReprogramming({ programmingId, closed, refreshKey,
   }
   const rows = (original ? data?.original : data?.ajustada) || [];
   const visible = rows.filter(r => name(r).toLowerCase().includes(filter.toLowerCase()));
-  return <section className="v2-panel weekly-tracking-unplanned" aria-label="Reprogramación auditada">
+  return <section className="v2-panel weekly-tracking-unplanned tf-reprogram-history" aria-label="Reprogramación auditada">
     <h3>{historyOnly ? "Historial y reincorporación" : "Reprogramación semanal auditada"}</h3>
     <p>Retira una OT pendiente e incorpora una finalizada fuera de programación. El ajuste es una conciliación posterior: no cambia el PMP original, sus indicadores, el backlog ni el cierre oficial.</p>
     {error && <p role="alert" className="v2-warning">{error}</p>}

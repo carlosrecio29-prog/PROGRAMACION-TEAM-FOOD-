@@ -324,3 +324,78 @@
   .weekly-tracking-month-rings{justify-content:center}
 }
 .tracking-discrepancy{display:block;color:#a33b00;font-size:11px;font-weight:700;margin-top:3px}
+
+
+/* Reprogramación: mismo lenguaje visual del seguimiento, sin reglas de negocio. */
+.tf-reprogram-panel{display:grid;gap:14px;margin:14px 0 18px;padding:18px;border:1px solid #ccdfeb;background:linear-gradient(145deg,#f4f9fd 0%,#fff 46%);box-shadow:0 5px 18px #18304d0b}
+.tf-reprogram-header,.tf-reprogram-heading,.tf-reprogram-header-actions,.tf-reprogram-toolbar,.tf-reprogram-footer,.tf-reprogram-footer-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.tf-reprogram-header,.tf-reprogram-toolbar,.tf-reprogram-footer{justify-content:space-between}
+.tf-reprogram-heading{flex:1;min-width:240px;align-items:center}
+.tf-reprogram-heading>div{min-width:0;flex:1}
+.tf-reprogram-symbol{width:44px;height:44px;flex:0 0 44px;display:grid;place-items:center;background:linear-gradient(145deg,#174d84,#2378b6);color:white;border-radius:12px;font-size:27px;font-weight:800}
+.tf-reprogram-heading .v2-kicker{font-size:9px;letter-spacing:.7px;color:#2367ad}
+.tf-reprogram-heading h3{font-size:19px;color:#173653;margin:4px 0}
+.tf-reprogram-heading p,.tf-reprogram-hint{font-size:12px;color:#62788b;line-height:1.5;margin:0}
+.tf-reprogram-header-actions{justify-content:flex-end}
+.tf-reprogram-panel button.tf-reprogram-button,.tf-reprogram-history button{display:inline-flex;align-items:center;justify-content:center;min-height:36px;padding:8px 13px;border:1px solid #c4d7e5;border-radius:8px;background:#fff;color:#205783;font-family:inherit;font-size:12px;font-weight:800;cursor:pointer;line-height:1.25;transition:background .15s,border-color .15s}
+.tf-reprogram-panel button.tf-reprogram-button:hover:not(:disabled),.tf-reprogram-history button:hover:not(:disabled){background:#eef6fc;border-color:#8bb6d6}
+.tf-reprogram-panel button.tf-reprogram-button.primary{background:linear-gradient(115deg,#0d4e83,#2378b6);color:white;border-color:#155e98}
+.tf-reprogram-panel button.tf-reprogram-button.primary:hover:not(:disabled){background:#174d84}
+.tf-reprogram-panel button:disabled,.tf-reprogram-history button:disabled{opacity:.5;cursor:not-allowed}
+.weekly-tracking-board-actions button.tf-reprogram-toggle{background:#edf5fc;border-color:#a9c9e2;color:#174d84}
+.weekly-tracking-board-actions button.tf-reprogram-toggle.active{background:#155e98;border-color:#155e98;color:#fff}
+.weekly-tracking-board-actions button.tf-reprogram-toggle.active:hover:not(:disabled){background:#174d84}
+.tf-reprogram-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:10px}
+.tf-reprogram-kpi{display:grid;gap:6px;align-content:start;min-width:0;padding:13px 14px;border:1px solid #d7e5ef;border-top:3px solid var(--rp-accent,#2367ad);border-radius:11px;background:#fff}
+.tf-reprogram-kpi.adjusted{--rp-accent:#2f986a;background:#f6fbf8;border-color:#cee5d7;border-top-color:var(--rp-accent)}
+.tf-reprogram-kpi.remove{--rp-accent:#b36b21;background:#fffaf2;border-color:#efdfc6;border-top-color:var(--rp-accent)}
+.tf-reprogram-kpi.add{--rp-accent:#24875a;background:#f6fbf8;border-color:#cee5d7;border-top-color:var(--rp-accent)}
+.tf-reprogram-kpi>span,.tf-reprogram-field-title,.tf-reprogram-field>span,.tf-reprogram-pairs>span{font-size:11px;font-weight:850;color:#526b80;letter-spacing:.35px;text-transform:uppercase}
+.tf-reprogram-kpi strong{color:var(--rp-accent);font-size:29px;line-height:1.15;letter-spacing:-.6px;font-variant-numeric:tabular-nums}
+.tf-reprogram-kpi strong em{font-style:normal;font-size:11px;margin-left:6px;color:#667d8c;font-weight:800}
+.tf-reprogram-kpi small,.tf-reprogram-field small,.tf-reprogram-confirm>small,.tf-reprogram-footer small{display:block;color:#657b8b;font-size:11px;line-height:1.4}
+.tf-reprogram-meter{height:5px;border-radius:99px;background:#e3edf3;overflow:hidden}
+.tf-reprogram-meter i{display:block;height:100%;border-radius:inherit;background:var(--rp-accent)}
+.tf-reprogram-toolbar{padding:9px 0;border-bottom:1px solid #e2eaf0}
+.tf-reprogram-steps{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.tf-reprogram-steps>span{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:750;color:#466278}
+.tf-reprogram-steps b{display:grid;place-items:center;width:21px;height:21px;border-radius:50%;background:#e8f1f9;color:#174d84;font-size:11px}
+.tf-reprogram-switch{display:flex;gap:3px;padding:3px;background:#eaf1f6;border:1px solid #d8e5ee;border-radius:9px}
+.tf-reprogram-switch button{border:1px solid transparent;border-radius:6px;padding:6px 12px;min-height:30px;background:transparent;color:#62788b;font-size:11px;font-weight:850;font-family:inherit;cursor:pointer}
+.tf-reprogram-switch button.active{border-color:#d3e2ed;background:#fff;color:#174d84;box-shadow:0 1px 4px #18304d13}
+.tf-reprogram-editor{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:12px}
+.tf-reprogram-field,.tf-reprogram-confirm{display:grid;align-content:start;gap:8px;padding:13px;border:1px solid #dce7ef;border-radius:10px;background:#fff;min-width:0}
+.tf-reprogram-field>span small{margin-top:3px;text-transform:none;letter-spacing:0;font-weight:500}
+.tf-reprogram-field textarea,.tf-reprogram-row-note{box-sizing:border-box;width:100%;min-width:0;border:1px solid #cbdce8;border-radius:8px;background:#f9fcfe;color:#173653;resize:vertical;padding:10px;font:inherit;font-size:12px;line-height:1.45;outline:none}
+.tf-reprogram-field textarea:focus,.tf-reprogram-row-note:focus{border-color:#2367ad;box-shadow:0 0 0 3px #2367ad16}
+.tf-reprogram-field .tf-reprogram-char{text-align:right;font-variant-numeric:tabular-nums}
+.tf-reprogram-balance{margin:0;padding:9px 10px;border-radius:7px;background:#f0f5f9;color:#536b80;font-size:12px;font-weight:700;line-height:1.4}
+.tf-reprogram-balance.unequal{background:#fff5e4;color:#8e591a}
+.tf-reprogram-balance.equal{background:#eaf7ee;color:#23754c}
+.tf-reprogram-check,.tf-reprogram-pick{display:flex;align-items:flex-start;gap:7px;font-family:inherit;font-size:12px;line-height:1.4;cursor:pointer}
+.tf-reprogram-check input[type=checkbox],.tf-reprogram-pick input[type=checkbox]{flex:0 0 16px;width:16px;height:16px;min-height:0;margin:1px 0 0;padding:0;accent-color:#2367ad;cursor:pointer}
+.tf-reprogram-confirm .tf-reprogram-check{padding:2px 0;color:#244962;font-weight:650}
+.tf-reprogram-pairs{display:grid;gap:8px;padding:12px;border:1px solid #dce7ef;border-radius:10px;background:#f9fcfe}
+.tf-reprogram-pairs>div{display:flex;gap:6px;flex-wrap:wrap;max-height:130px;overflow:auto}
+.tf-reprogram-pair{display:flex;align-items:center;gap:8px;border:1px solid #d5e5ef;background:#fff;border-radius:7px;padding:6px 9px;color:#31546d;font-size:11px}
+.tf-reprogram-pair>span{color:#7b98ab}
+.tf-reprogram-footer{padding-top:12px;border-top:1px solid #dce7ef}
+.tf-reprogram-footer b{color:#173653;font-size:13px}
+.tf-reprogram-footer small{margin-top:3px}
+.tf-reprogram-alert{margin:0;border:1px solid #e6cfa9;border-radius:8px;padding:10px;background:#fff8ed;color:#89591e;font-size:12px}
+.tf-reprogram-cell{min-width:145px;vertical-align:top}
+.tf-reprogram-pick{display:inline-flex;align-items:center;min-height:30px;padding:5px 9px;border:1px solid #d4e2e9;border-radius:7px;background:#fff;color:#456278;font-weight:800;white-space:nowrap}
+.tf-reprogram-pick.add input{accent-color:#24875a}
+.tf-reprogram-pick.remove input{accent-color:#b36b21}
+.tf-reprogram-pick.add.selected{background:#eaf7ee;border-color:#a8d4b7;color:#23754c}
+.tf-reprogram-pick.remove.selected{background:#fff4e4;border-color:#e4c797;color:#89591e}
+.tf-reprogram-pick:has(input:disabled){opacity:.55;cursor:not-allowed}
+.tf-reprogram-row-note{display:block;margin-top:6px;min-width:145px;min-height:52px;padding:7px;font-size:11px}
+.tf-reprogram-history{display:grid;gap:12px;background:#fff;border-color:#dce7ef}
+.tf-reprogram-history h3,.tf-reprogram-history h4{margin:4px 0;color:#173653}
+.tf-reprogram-history p{margin:0;color:#62788b;font-size:12px;line-height:1.45}
+.tf-reprogram-history section>div{margin-top:10px}
+.tf-reprogram-history form label{display:grid;gap:5px;font-size:12px;color:#31546d;font-weight:700}
+.tf-reprogram-history form textarea{padding:8px;border:1px solid #cbdce8;border-radius:8px;font:inherit;resize:vertical}
+@media(max-width:760px){.tf-reprogram-panel{padding:12px;gap:11px}.tf-reprogram-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.tf-reprogram-editor{grid-template-columns:1fr}.tf-reprogram-header-actions{justify-content:flex-start}.tf-reprogram-steps{gap:8px}.tf-reprogram-footer-actions{width:100%;justify-content:flex-end}}
+@media(max-width:420px){.tf-reprogram-kpi{padding:10px}.tf-reprogram-kpi strong{font-size:24px}.tf-reprogram-footer-actions button{flex:1}.tf-reprogram-heading{min-width:0}}
