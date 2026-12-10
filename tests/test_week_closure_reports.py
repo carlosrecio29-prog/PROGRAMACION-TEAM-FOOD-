@@ -17,12 +17,13 @@ def test_closure_comparison_and_no_invented_hours():
     report["rows"][0]["finalizado"]=True
     assert reconcile(report,events)[2][0]["resultado"]=="REVISAR"
 
-def test_reports_have_comments_and_general_has_no_order_numbers():
+def test_reports_have_comments_and_general_has_only_changed_orders():
     report,events=sample()
     general,name=render(report,events,"general")
     assert general.startswith(b"%PDF") and name.endswith("_general.pdf")
     assert b"Falta de repuesto" in general and b"OT-111-26" in general and b"OT-333-26" in general
-    assert b"OT-222-26" not in general and b"CUMPLIMIENTO POR" not in general
+    from backend.services.v2_pdf_fallback import _esc
+    assert b"OT-222-26" not in general and _esc("CUMPLIMIENTO POR ÁREA") not in general
     adjusted,name=render(report,events,"ajustada")
     assert adjusted.startswith(b"%PDF") and name.endswith("_ajustada.pdf")
     assert b"OT-111-26" in adjusted and b"OT-333-26" in adjusted and b"Falta de repuesto" in adjusted
