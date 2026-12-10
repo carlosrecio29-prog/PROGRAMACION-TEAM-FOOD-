@@ -65,7 +65,12 @@ def base(ws,programming,title,scope):
     for c in range(1,13):ws.column_dimensions[get_column_letter(c)].width=13
     for row in (1,2,3):ws.row_dimensions[row].height=24
     try:
-        logo=Image(BytesIO(base64.b64decode((Path(__file__).resolve().parents[1]/"assets"/"team_foods_logo.b64").read_text().strip())))
+        from PIL import Image as PILImage
+        png=BytesIO()
+        with PILImage.open(BytesIO(base64.b64decode((Path(__file__).resolve().parents[1]/"assets"/"team_foods_logo.b64").read_text().strip()))) as source:
+            source.convert("RGBA").save(png,format="PNG")
+        png.seek(0)
+        logo=Image(png)
         logo.width=142;logo.height=52;ws.add_image(logo,"A1")
     except Exception:merged(ws,"A1:B2","TEAM FOODS",color=GREEN)
     merged(ws,"C1:J2",title,color=DARK,size=19)

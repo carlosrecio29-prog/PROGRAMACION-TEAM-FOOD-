@@ -961,7 +961,12 @@ def export_week_tracking_excel(
     try:
         logo_path = Path(__file__).resolve().parents[1] / "assets" / "team_foods_logo.b64"
         logo_bytes = base64.b64decode(logo_path.read_text(encoding="utf-8").strip())
-        image = XLImage(BytesIO(logo_bytes))
+        from PIL import Image as PILImage
+        png = BytesIO()
+        with PILImage.open(BytesIO(logo_bytes)) as source:
+            source.convert("RGBA").save(png, format="PNG")
+        png.seek(0)
+        image = XLImage(png)
         image.width = 145
         image.height = 56
         ws.add_image(image, "A1")
