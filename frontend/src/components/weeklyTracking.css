@@ -412,3 +412,5 @@
 .tf-plan-view-summary small{color:#89591e}
 .tf-plan-retry{margin-left:8px;border:1px solid #c4d7e5;border-radius:7px;background:white;color:#174d84;padding:5px 10px;font:inherit;font-weight:700;cursor:pointer}
 @media(max-width:520px){.tf-plan-view-switch{width:100%}.tf-plan-view-switch button{flex:1}.tf-plan-view-copy{min-width:0}}
+
+.tf-withdrawal-history{border-color:#dce7ef;background:#fff}.tf-withdrawal-history .v2-section-head{align-items:center;flex-wrap:wrap}.tf-withdrawal-table{max-height:440px}.tf-withdrawal-comment{min-width:220px;max-width:440px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}.tf-withdrawal-comment small{margin-top:6px;color:#62788b}.tf-version-hh-warning{white-space:normal;color:#89591e!important}.tf-withdrawal-history .tf-reprogram-hint{padding:10px}

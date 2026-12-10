@@ -1,0 +1,2 @@
+# Indicadores y retiros por versión
+El resumen semanal y avance por área responden al selector original/ajustada. Para ajustada se cuentan las filas mostradas, excluyendo anuladas del porcentaje y marcando H-H parciales si faltan datos; no se presenta porcentaje H-H ficticio. Los indicadores originales, mensuales, cierres y archivos existentes no cambian. Tabla de retiros con OT, sustituta, motivo guardado, fecha, origen y estado de reversión o conflicto visible en las dos versiones para administrador. Solo consulta; no migraciones.

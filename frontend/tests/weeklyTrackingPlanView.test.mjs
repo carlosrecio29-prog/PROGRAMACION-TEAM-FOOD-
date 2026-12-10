@@ -3,7 +3,7 @@ import test from "node:test";
 import {readFileSync} from "node:fs";
 const source = readFileSync(new URL("../src/components/WeeklyTracking.jsx",import.meta.url),"utf8");
 test("viewing an adjusted program is separate from editing",()=>{
-  assert.ok(source.includes('const needsAdjustment = canViewAdjustment && (viewingAdjusted || reprogrammingOpenId === id)'));
+  assert.ok(source.includes('const needsAdjustment = canViewAdjustment'));
   assert.ok(source.includes('const tableRows = viewingAdjusted'));
   assert.ok(source.includes('aria-label="Consultar versión de programación"'));
   assert.ok(source.indexOf('aria-label="Consultar versión de programación"') < source.indexOf('aria-label="Reprogramación semanal"'));

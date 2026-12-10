@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { monthWeeks } from "../features/planning/monthWeeks.js";
+import { summarizeWeeklyVersion, summarizeWeeklyVersionByArea, withdrawalHistory } from "../features/planning/weeklyVersionMetrics.js";
 import {
   downloadV2WeekTrackingExcel,
   getV2Progress,
@@ -329,14 +330,9 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
   const snapshotAt = latest?.registrado_en;
   const checkedSinceLastChange = !closed && lastSourceCheckAt && snapshotAt &&
     new Date(lastSourceCheckAt).getTime() > new Date(snapshotAt).getTime();
-  const programmed = latest ? number(latest.total_items) : number(tracking?.rows?.length, programming?.selected_ids?.length || 0);
-  const finalized = number(latest?.finalizados);
-  const remaining = number(latest?.pendientes);
-  const unmatched = number(latest?.sin_coincidencia);
-  const otPct = number(latest?.avance_ot_pct);
-  const hhPct = number(latest?.avance_hh_pct);
-  const weeklyProgress = Math.max(0, Math.min(100, otPct));
-  const weeklyHhProgress = Math.max(0, Math.min(100, hhPct));
+  const originalProgrammed = latest ? number(latest.total_items) : number(tracking?.rows?.length, programming?.selected_ids?.length || 0);
+  const originalFinalized = number(latest?.finalizados);
+  const originalOtPct = number(latest?.avance_ot_pct);
   const liveRows = tracking?.rows || [];
   const adjustment = reprogrammingData?.programming?.id === id ? reprogrammingData : null;
   const adjustmentMode = accessRole === "admin" && !!id && reprogrammingOpenId === id && !closed;
@@ -344,7 +340,8 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
   const showOriginalPlan = !canViewAdjustment || planView.id !== id || planView.original;
   const setShowOriginalPlan = original => setPlanView({ id, original });
   const viewingAdjusted = canViewAdjustment && !showOriginalPlan;
-  const needsAdjustment = canViewAdjustment && (viewingAdjusted || reprogrammingOpenId === id);
+  // Load saved changes for both versions so withdrawal history is always visible.
+  const needsAdjustment = canViewAdjustment;
   const eligibleOut = new Set((adjustment?.retiros || []).map(r => Number(r.programacion_item_id)));
   const eligibleIn = new Set((adjustment?.incorporaciones || []).map(r => String(r.numero_ot).trim().toUpperCase()));
   const appliedIn = new Set((adjustment?.ajustada || []).filter(r => r.ajuste === "INCORPORADA FUERA DE PROGRAMACIÓN").map(r => String(r.numero_ot).trim().toUpperCase()));
@@ -356,6 +353,22 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
   const tableRows = viewingAdjusted
     ? (adjustment?.ajustada || []).filter(row => !excludedOperationOTs.has(keyOT(row.numero_ot)))
     : liveRows;
+  const adjustedMetrics = useMemo(() => viewingAdjusted && adjustment ? summarizeWeeklyVersion(tableRows) : null, [viewingAdjusted, adjustment, tableRows]);
+  const adjustedLoading = viewingAdjusted && !adjustment;
+  const programmed = viewingAdjusted ? adjustedMetrics?.programadas ?? null : originalProgrammed;
+  const finalized = viewingAdjusted ? adjustedMetrics?.finalizadas ?? null : originalFinalized;
+  const remaining = viewingAdjusted ? adjustedMetrics?.pendientes ?? null : number(latest?.pendientes);
+  const unmatched = viewingAdjusted ? adjustedMetrics?.sin_coincidencia ?? null : number(latest?.sin_coincidencia);
+  const otPct = viewingAdjusted ? adjustedMetrics?.avance_ot_pct ?? null : originalOtPct;
+  const hhPct = viewingAdjusted ? adjustedMetrics?.avance_hh_pct ?? null : number(latest?.avance_hh_pct);
+  const hhTotal = viewingAdjusted ? adjustedMetrics?.hh_programadas ?? null : number(latest?.hh_programadas);
+  const hhDone = viewingAdjusted ? adjustedMetrics?.hh_finalizadas ?? null : number(latest?.hh_finalizadas);
+  const weeklyProgress = otPct == null ? null : Math.max(0, Math.min(100, otPct));
+  const weeklyHhProgress = hhPct == null ? null : Math.max(0, Math.min(100, hhPct));
+  const displayPct = v => v == null ? "—" : fmt(v)+"%";
+  const displayCount = v => v == null ? "—" : v;
+  const displayHH = (v,missing=0) => v == null ? "—" : fmt(v)+(missing ? " (parcial)" : "");
+  const withdrawals = withdrawalHistory(adjustment);
   useEffect(() => {
     let active = true;
     setReprogrammingData(null); setReprogrammingError("");
@@ -418,7 +431,7 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
       : weeklyOutside ? number(weeklyOutside.total)
       : "—"
     : number(unplannedSummary.total);
-  const areaProgressRows = tracking?.by_area || [];
+  const areaProgressRows = viewingAdjusted ? (adjustment ? summarizeWeeklyVersionByArea(tableRows) : []) : tracking?.by_area || [];
   const selectedAreaProgress = (
     areaProgressRows.find((row) => String(row.area_codigo || "") === areaProgressFilter)
     || areaProgressRows[0]
@@ -618,7 +631,7 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
           <section className="weekly-tracking-overview">
             <article className="weekly-tracking-selected-progress">
               <div className="weekly-tracking-selected-progress-copy">
-                <span>AVANCE DE ESTA PROGRAMACIÓN</span>
+                <span>AVANCE DE ESTA PROGRAMACIÓN · {viewingAdjusted ? "AJUSTADA" : "ORIGINAL"}</span>
                 <h4>{SPEC_NAMES[specialty]} · {week?.label || "Semana seleccionada"}</h4>
                 <label className="weekly-tracking-specialty-select">
                   <span>Especialidad</span>
@@ -626,25 +639,26 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
                     {SPECS.map((code) => <option value={code} key={code}>{code} · {SPEC_NAMES[code]}</option>)}
                   </select>
                 </label>
-                <small>{finalized} finalizadas · {remaining} pendientes · {unmatched} sin validar</small>
+                <small>{displayCount(finalized)} finalizadas · {displayCount(remaining)} pendientes · {displayCount(unmatched)} sin validar{viewingAdjusted && adjustedMetrics?.anuladas > 0 ? ` · ${adjustedMetrics.anuladas} anuladas` : ""}</small>
               </div>
               <div className="weekly-tracking-selected-progress-bars">
-                <div className="weekly-tracking-selected-progress-bar" aria-label={`Avance semanal ${weeklyProgress}%`}>
-                  <div style={{ width: `${weeklyProgress}%` }} />
+                <div className="weekly-tracking-selected-progress-bar" aria-label={`Avance semanal ${displayPct(weeklyProgress)}`}>
+                  <div style={{ width: `${weeklyProgress ?? 0}%` }} />
                 </div>
-                <div className="weekly-tracking-selected-hh-bar" aria-label={`Avance semanal H-H ${weeklyHhProgress}%`}>
-                  <span>H-H</span><div><i style={{ width: `${weeklyHhProgress}%` }} /></div><b>{fmt(weeklyHhProgress)}%</b>
+                <div className="weekly-tracking-selected-hh-bar" aria-label={`Avance semanal H-H ${displayPct(weeklyHhProgress)}`}>
+                  <span>H-H</span><div><i style={{ width: `${weeklyHhProgress ?? 0}%` }} /></div><b>{displayPct(weeklyHhProgress)}</b>
                 </div>
               </div>
               <div className="weekly-tracking-selected-progress-value">
-                <b>{fmt(weeklyProgress)}%</b>
-                <small>{fmt(latest?.hh_finalizadas)} / {fmt(latest?.hh_programadas)} H-H</small>
+                <b>{displayPct(weeklyProgress)}</b>
+                <small>{displayHH(hhDone,adjustedMetrics?.hh_finalizadas_sin_dato)} / {displayHH(hhTotal,adjustedMetrics?.hh_sin_dato)} H-H</small>
+                {viewingAdjusted && adjustedMetrics?.hh_sin_dato > 0 && <small className="tf-version-hh-warning">{adjustedMetrics.hh_sin_dato} OT sin H-H · porcentaje no calculable</small>}
               </div>
             </article>
             <section className="weekly-tracking-kpis">
-              <article><span>OT programadas</span><b>{programmed}</b><small>alcance semanal</small></article>
-              <article className="ok"><span>Finalizadas</span><b>{finalized}</b><small>{fmt(otPct)}% de cumplimiento</small></article>
-              <article className="pending"><span>Pendientes</span><b>{remaining}</b><small>requieren seguimiento</small></article>
+              <article><span>OT programadas</span><b>{displayCount(programmed)}</b><small>{viewingAdjusted ? "alcance ajustado" : "alcance original"}</small></article>
+              <article className="ok"><span>Finalizadas</span><b>{displayCount(finalized)}</b><small>{displayPct(otPct)} de cumplimiento</small></article>
+              <article className="pending"><span>Pendientes</span><b>{displayCount(remaining)}</b><small>requieren seguimiento</small></article>
               <article><span>Última carga</span><b className="tracking-date">{latest ? when(latest.registrado_en) : "—"}</b><small>{latest?.archivo_nombre || "Aún sin carga"}</small></article>
             </section>
           </section>
@@ -683,7 +697,7 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
                 <div className="tf-plan-view-copy">
                   <span className="v2-kicker">VERSIÓN DE LA PROGRAMACIÓN</span>
                   <strong>{viewingAdjusted ? "Programación ajustada" : "Programación original"}</strong>
-                  <small>{viewingAdjusted ? "Incluye las sustituciones guardadas. Los indicadores oficiales y el Excel existente conservan el plan original." : "Selección inicial de la semana · sin aplicar sustituciones."}</small>
+                  <small>{viewingAdjusted ? "Incluye las sustituciones guardadas. Los indicadores semanales de esta pantalla cambian; los cierres, indicadores mensuales y Excel oficial conservan sus datos." : "Selección inicial de la semana · sin aplicar sustituciones."}</small>
                 </div>
                 <div className="tf-reprogram-switch tf-plan-view-switch" role="group" aria-label="Consultar versión de programación">
                   <button type="button" aria-pressed={showOriginalPlan} className={showOriginalPlan?"active":""} onClick={()=>setShowOriginalPlan(true)}>Original</button>
@@ -700,7 +714,7 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
             {viewingAdjusted && adjustment && reprogrammingOpenId !== id && (
               <div className="tf-plan-view-summary">
                 <span><b>{adjustment.original_resumen.cumplimiento_ot == null ? "—" : fmt(adjustment.original_resumen.cumplimiento_ot)+"%"}</b> Original</span>
-                <span><b>{adjustment.ajustada_resumen.cumplimiento_ot == null ? "—" : fmt(adjustment.ajustada_resumen.cumplimiento_ot)+"%"}</b> Ajustada</span>
+                <span><b>{displayPct(otPct)}</b> Ajustada</span>
                 <span><b>{appliedIn.size}</b> OT incorporadas al ajuste</span>
                 {!!adjustment.conflictos.length && <small>Hay ajustes que requieren revisión en el historial.</small>}
               </div>
@@ -755,7 +769,7 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
                       <span className="tf-reprogram-field-title">Validación del ajuste</span>
                       <p className={"tf-reprogram-balance "+(withdraw.length!==include.length?"unequal":withdraw.length>0?"equal":"")}>{withdraw.length!==include.length ? "Selecciona la misma cantidad de OT para retirar e incorporar." : withdraw.length>0 ? "Cantidades equilibradas · "+withdraw.length+" sustitución(es)." : "Aún no hay órdenes seleccionadas."}</p>
                       <label className="tf-reprogram-check"><input type="checkbox" checked={confirmedAdjustment} onChange={e=>setConfirmedAdjustment(e.target.checked)}/><span>Confirmo que las OT incorporadas se ejecutaron en este corte.</span></label>
-                      <small>La programación original y los indicadores oficiales se conservan.</small>
+                      <small>Los indicadores semanales muestran la versión seleccionada. El cierre oficial se conserva.</small>
                     </div>
                   </div>
                   {withdraw.length > 0 && <div className="tf-reprogram-pairs"><span>Correspondencia de sustituciones · por orden de selección</span><div>{withdraw.map((v,i) => <div className="tf-reprogram-pair" key={v}><b>{adjustment?.retiros.find(r=>Number(r.programacion_item_id)===v)?.numero_ot || v}</b><span aria-hidden="true">→</span><b>{include[i] || "Por seleccionar"}</b></div>)}</div></div>}
@@ -1039,11 +1053,37 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
             )}
           </section>
 
+          {canViewAdjustment && (
+            <section className="v2-panel tf-withdrawal-history" aria-label="Órdenes retiradas y comentarios">
+              <div className="v2-section-head">
+                <div><span className="v2-kicker">TRAZABILIDAD DE LA REPROGRAMACIÓN</span>
+                  <h3>Órdenes retiradas de la programación</h3>
+                  <p>Consulta los cambios guardados de esta semana y especialidad, en cualquiera de las dos versiones.</p>
+                </div>
+                {adjustment && <Badge tone="warn">{withdrawals.filter(c=>c.estado==="Retirada").length} retiradas · {withdrawals.length} registros</Badge>}
+              </div>
+              {!adjustment ? <p className={reprogrammingError?"tf-reprogram-alert":"tf-reprogram-hint"}>{reprogrammingError || "Consultando historial de retiros…"}{reprogrammingError && <button type="button" className="tf-plan-retry" onClick={()=>setReprogrammingRevision(v=>v+1)}>Reintentar</button>}</p> :
+                <div className="v2-table-wrap tf-withdrawal-table"><table>
+                  <thead><tr><th>OT retirada</th><th>Área / equipo</th><th>Cuadro de origen</th><th>OT incorporada</th><th>Comentario registrado</th><th>Fecha</th><th>Estado</th></tr></thead>
+                  <tbody>{withdrawals.map(c=><tr key={c.id}>
+                    <td><b>{c.ot_retirada}</b><small>{c.retirada?.plan_trabajo || ""}</small></td>
+                    <td>{c.retirada?.area_codigo || "—"}<small>{c.retirada?.activo_codigo || "—"}</small></td>
+                    <td>{c.destino}</td>
+                    <td><b>{c.ot_incorporada}</b><small>{c.incorporada?.plan_trabajo || ""}</small></td>
+                    <td className="tf-withdrawal-comment">{c.motivo || "—"}{c.comentario_reincorporacion && <small>Reincorporación: {c.comentario_reincorporacion}</small>}</td>
+                    <td>{when(c.registrado_en)}</td>
+                    <td><Badge tone={c.estado==="Retirada"?"warn":c.estado==="Reincorporada"?"ok":c.estado==="Revisar conflicto"?"stop":undefined}>{c.estado}</Badge></td>
+                  </tr>)}
+                  {!withdrawals.length && <tr><td colSpan={7} className="v2-empty">No hay retiros registrados para esta semana y especialidad.</td></tr>}</tbody>
+                </table></div>}
+            </section>
+          )}
+
           <section className="v2-panel weekly-tracking-area-progress">
             <div className="v2-section-head">
               <div>
                 <span className="v2-kicker">AVANCE POR ÁREA</span>
-                <h3>Estado de la programación en la última carga</h3>
+                <h3>Estado de la programación {viewingAdjusted ? "ajustada" : "original"} por área</h3>
                 <p>Selecciona un área para consultar únicamente sus indicadores de programación.</p>
               </div>
               <label className="weekly-tracking-area-filter">
@@ -1073,17 +1113,17 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
                   <article>
                     <span>Programadas</span>
                     <b>{number(selectedAreaProgress.programadas)}</b>
-                    <small>{fmt(selectedAreaProgress.hh_programadas)} H-H programadas</small>
+                    <small>{displayHH(selectedAreaProgress.hh_programadas,selectedAreaProgress.hh_sin_dato)} H-H programadas</small>
                   </article>
                   <article className="ok">
                     <span>Finalizadas</span>
                     <b>{number(selectedAreaProgress.finalizadas)}</b>
-                    <small>{fmt(selectedAreaProgress.hh_finalizadas)} H-H finalizadas</small>
+                    <small>{displayHH(selectedAreaProgress.hh_finalizadas,selectedAreaProgress.hh_finalizadas_sin_dato)} H-H finalizadas</small>
                   </article>
                   <article className="pending">
                     <span>Pendientes</span>
                     <b>{number(selectedAreaProgress.pendientes)}</b>
-                    <small>{fmt(selectedAreaProgress.hh_pendientes)} H-H pendientes</small>
+                    <small>{displayHH(selectedAreaProgress.hh_pendientes,selectedAreaProgress.hh_pendientes_sin_dato)} H-H pendientes</small>
                   </article>
                   <article className={number(selectedAreaProgress.sin_coincidencia) ? "warn" : ""}>
                     <span>Sin coincidencia</span>
@@ -1097,8 +1137,8 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
                   </article>
                   <article className="ok">
                     <span>Avance H-H</span>
-                    <b>{fmt(selectedAreaProgress.avance_hh_pct)}%</b>
-                    <small>{fmt(selectedAreaProgress.hh_finalizadas)} / {fmt(selectedAreaProgress.hh_programadas)} H-H</small>
+                    <b>{displayPct(selectedAreaProgress.avance_hh_pct)}</b>
+                    <small>{displayHH(selectedAreaProgress.hh_finalizadas,selectedAreaProgress.hh_finalizadas_sin_dato)} / {displayHH(selectedAreaProgress.hh_programadas,selectedAreaProgress.hh_sin_dato)} H-H</small>
                   </article>
                 </div>
               </>
@@ -1119,8 +1159,8 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
                 </p>
                 {latest && (
                   <p>
-                    <strong>Estado actual: {number(finalized)} de {number(programmed)} OT finalizadas
-                    {" · "}{fmt(otPct)}% de cumplimiento.</strong>
+                    <strong>Estado original registrado: {originalFinalized} de {originalProgrammed} OT finalizadas
+                    {" · "}{fmt(originalOtPct)}% de cumplimiento.</strong>
                     {" "}Último cambio de avance: {when(snapshotAt)}.
                     {closed ? (
                       <> Semana cerrada: se conserva la información aprobada.</>

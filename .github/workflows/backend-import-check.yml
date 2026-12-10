@@ -12,6 +12,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Verificar indicadores por versión y comentarios
+        run: node --test frontend/tests/weeklyVersionMetrics.test.mjs
       - name: Comprobar sintaxis Python
         run: python -m compileall -q api backend
       - name: Instalar dependencias
