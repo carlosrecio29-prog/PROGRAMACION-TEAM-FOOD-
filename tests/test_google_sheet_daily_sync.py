@@ -650,3 +650,26 @@ def test_current_month_source_takes_precedence_over_historical_status():
     assert conn.values[0]["status"]=="PENDIENTE"
     assert conn.values[0]["final"] is False
     assert conn.values[0]["match"]=="GOOGLE_SHEETS_BASE_DE_DATOS"
+
+
+def test_recover_missing_plan_only_from_same_period_exact_identity():
+    prior = {"OT-15001-26": {"especialidad":"ELE","activo_codigo":"BA-JB-XY-010","plan_trabajo":"44-RUTINA MOTOR","es_operacion":False},
+             "OT-15002-26": {"especialidad":"ELE","activo_codigo":"BA-JB-XY-010","plan_trabajo":"44-OPERACIÓN LIMPIEZA","es_operacion":True},
+             "OT-15003-26": {"especialidad":"MEC","activo_codigo":"BA-JB-XY-010","plan_trabajo":"44-RUTINA MOTOR","es_operacion":False}}
+    values = [HEADERS,source_row(plan="NO ENCONTRADO",status="FINALIZADA"),
+              source_row(ot="OT-15002-26",plan="#N/A"),
+              source_row(ot="OT-15003-26",plan=""),
+              source_row(ot="OT-15004-26",plan="NO ENCONTRADO")]
+    states,warnings,scan = _parse_rows(values,date(2026,11,1),prior)
+    assert set(states)=={"OT-15001-26","OT-15002-26"}
+    assert states["OT-15001-26"]["estado"]=="FINALIZADA"
+    assert states["OT-15002-26"]["operation"] is True
+    assert scan["planes_recuperados"]==2 and scan["filas_sin_plan"]==4
+    assert len(warnings)==2
+
+def test_missing_plan_recovery_does_not_override_explicit_plan_or_conflicts():
+    prior={"OT-15001-26":{"especialidad":"ELE","activo_codigo":"BA-JB-XY-010","plan_trabajo":"44-RUTINA MOTOR","es_operacion":False}}
+    states,_,_=_parse_rows([HEADERS,source_row(plan="44-OPERACIÓN LIMPIEZA")],date(2026,11,1),prior)
+    assert states["OT-15001-26"]["operation"] and not states["OT-15001-26"]["plan_recuperado"]
+    states,_,scan=_parse_rows([HEADERS,source_row(plan="NO ENCONTRADO"),source_row(plan="NO ENCONTRADO",status="FINALIZADA")],date(2026,11,1),prior)
+    assert not states and scan["duplicados_conflictivos"]==1

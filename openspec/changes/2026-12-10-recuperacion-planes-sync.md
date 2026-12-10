@@ -1,0 +1,2 @@
+# Recuperación controlada de planes de origen
+Si el origen devuelve un plan vacío, NO ENCONTRADO o error de fórmula, reutilizar exclusivamente el plan previamente observado para la misma OT, período, especialidad y activo. Conservar clasificación OPERACIÓN. No crear órdenes nuevas con plan recuperado, no inferir estados, no tocar cierres. Si menos de 95% de las OT previas se identifican en una fuente degradada, detener toda actualización. Registrar cantidad recuperada en resumen. No cambia el Google Sheet ni requiere migración.

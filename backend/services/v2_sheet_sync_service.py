@@ -63,7 +63,13 @@ def _chunks(items: list[dict[str, Any]], size: int):
         yield items[start:start + size]
 
 
-def _parse_rows(values: list[list[Any]], period: date) -> tuple[dict[str, dict[str, Any]], list[str], dict[str, int]]:
+def _missing_source_plan(value: Any) -> bool:
+    normalized = _norm(value)
+    return not normalized or normalized in {"NO ENCONTRADO", "#N/A", "#N/D", "#REF!", "#ERROR!", "#VALUE!", "#VALOR!", "#NAME?", "#NOMBRE?", "#NUM!", "#DIV/0!", "#NULL!", "#NULO!", "CARGANDO...", "LOADING..."}
+
+
+def _parse_rows(values: list[list[Any]], period: date,
+                prior_plans: dict[str, dict[str, Any]] | None = None) -> tuple[dict[str, dict[str, Any]], list[str], dict[str, int]]:
     if not values: raise SheetSyncError("BASE DE DATOS no contiene encabezados.")
     head = {_norm(name): idx for idx, name in enumerate(values[0])}
     missing = [name for name in REQUIRED_HEADERS if name not in head]
@@ -93,9 +99,24 @@ def _parse_rows(values: list[list[Any]], period: date) -> tuple[dict[str, dict[s
         if not re.fullmatch(r"OT-[\d]+-[\d]{2,4}", ot):
             errors.append(f"Fila {row_number}: número de OT inválido")
             continue
-        if not source_status or not asset or not plan or _norm(plan) == "NO ENCONTRADO":
-            errors.append(f"{ot}: estado, equipo o plan incompleto (fila {row_number})")
+        if not source_status or not asset:
+            errors.append(f"{ot}: estado o equipo incompleto (fila {row_number})")
             continue
+        recovered = False
+        if _missing_source_plan(plan):
+            stats["filas_sin_plan"] += 1
+            prior = (prior_plans or {}).get(ot)
+            # Never infer a plan for new OT or a different asset/specialty.
+            # Only reuse a trusted, exact, same-period source observation.
+            if (prior and _norm(prior["especialidad"]) == spec
+                    and _norm(prior["activo_codigo"]) == _norm(asset)
+                    and not _missing_source_plan(prior["plan_trabajo"])
+                    and bool(prior["es_operacion"]) == _operation(prior["plan_trabajo"])):
+                plan = prior["plan_trabajo"]
+                recovered = True
+            else:
+                errors.append(f"{ot}: plan de origen no disponible; sin coincidencia segura (fila {row_number})")
+                continue
         raw_year = str(cell(row, "ANO") or "").strip()
         if raw_year and raw_year.isdigit():
             source_year = int(raw_year)
@@ -113,6 +134,7 @@ def _parse_rows(values: list[list[Any]], period: date) -> tuple[dict[str, dict[s
             "estado": source_status, "source_year": source_year,
             "minutes": _minutes(cell(row, "TIEMPO")),
             "operation": _operation(plan), "row": row_number,
+            "plan_recuperado": recovered,
         }
         previous = selected.get(ot)
         if previous:
@@ -124,6 +146,7 @@ def _parse_rows(values: list[list[Any]], period: date) -> tuple[dict[str, dict[s
     for ot in conflicts:
         selected.pop(ot, None)
         errors.append(f"{ot}: filas con datos contradictorios; no se actualizará automáticamente")
+    stats["planes_recuperados"] = sum(bool(item.get("plan_recuperado")) for item in selected.values())
     stats["ots_unicas_validas"] = len(selected)
     stats["duplicados_conflictivos"] = len(conflicts)
     if not stats["filas_periodo"]:
@@ -735,6 +758,23 @@ def sync_month(*, year: int, month: int, trigger: str,
         if not isinstance(snapshot, list) or not snapshot or len(snapshot) > 15000:
             raise SheetSyncError("La fotografía recibida está vacía o excede el límite seguro.")
         states, warnings, scan = _parse_rows(snapshot, period)
+        if scan.get("filas_sin_plan"):
+            with engine.connect() as conn:
+                prior = {_norm(r["numero_ot"]): dict(r) for r in conn.execute(text("""
+                    SELECT numero_ot,especialidad,activo_codigo,plan_trabajo,es_operacion
+                    FROM programacion.google_sheet_ot_estado_v2
+                    WHERE periodo=:period
+                """), {"period": period}).mappings()}
+            states, warnings, scan = _parse_rows(snapshot, period, prior)
+            # A damaged formula may affect every row. Recover only when
+            # nearly all previously observed OT remain identifiable, rather
+            # than writing an incomplete weekly snapshot.
+            matched = len(set(prior).intersection(states))
+            if len(prior) >= 50 and matched * 100 < len(prior) * 95:
+                raise SheetSyncError(
+                    f"Fuente incompleta: {matched} de {len(prior)} OT previas identificadas. "
+                    "Revisa PLAN DE TRABAJO en Google Sheets; no se aplicaron cambios."
+                )
         historical = _validate_historical_source(historical_states or [], period)
         if not states:
             raise SheetSyncError(
@@ -841,7 +881,7 @@ def sync_month(*, year: int, month: int, trigger: str,
             required_assets: dict[str, dict[str, Any]] = {}
             for ot, item in states.items():
                 plan = _lookup_plan(plans,item["plan"])
-                if (item["operation"] or item["source_year"] != year
+                if (item["operation"] or item.get("plan_recuperado") or item["source_year"] != year
                         or previous.get(ot) or not plan or plan["es_operacion"]):
                     continue
                 code = _norm(item["asset"])
@@ -891,7 +931,10 @@ def sync_month(*, year: int, month: int, trigger: str,
                             "plan_id": plan["id"] if plan else None,
                         })
                 elif order is None:
-                    if item["source_year"] != year:
+                    if item.get("plan_recuperado"):
+                        warnings.append(f"{ot}: plan recuperado; no se crea OT sin plan vigente en origen")
+                        counts["conflictos"] += 1
+                    elif item["source_year"] != year:
                         warnings.append(f"{ot}: orden heredada sin registro previo; requiere revisión manual")
                         counts["conflictos"] += 1
                     elif not plan or plan["es_operacion"]:
@@ -1077,6 +1120,8 @@ def sync_month(*, year: int, month: int, trigger: str,
             summary = {"fuente": "BASE DE DATOS", "periodo": str(period),
                        "filas_periodo": scan.get("filas_periodo",0),
                        "filas_repetidas": scan.get("filas_repetidas",0),
+                       "filas_sin_plan_fuente": scan.get("filas_sin_plan",0),
+                       "planes_recuperados": scan.get("planes_recuperados",0),
                        "ots_validas": len(states),
                        "nuevas": counts["nuevas"], "estados_cambiados": counts["estados_cambiados"],
                        "backlog_conciliado": counts["backlog_conciliado"],
