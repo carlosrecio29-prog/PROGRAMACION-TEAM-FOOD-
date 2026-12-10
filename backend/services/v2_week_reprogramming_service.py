@@ -102,10 +102,35 @@ def get_reprogramming(programming_id):
         return _load(conn, programming_id)
 
 
-def save_reprogramming(programming_id, item_id, numero_ot, motivo, actor):
-    motivo = str(motivo or "").strip()
-    if not motivo or len(motivo) > 1000:
-        raise V2WeeklyTrackingError("Indica un motivo del cambio (máximo 1000 caracteres).")
+def prepare_batch(view, pairs, general=""):
+    general = str(general or "").strip()
+    if not 1 <= len(pairs) <= 200:
+        raise V2WeeklyTrackingError("Selecciona entre 1 y 200 sustituciones.")
+    outs = {r["programacion_item_id"]: r for r in view["retiros"]}
+    ins = {_key(r["numero_ot"]): r for r in view["incorporaciones"]}
+    seen_out, seen_in = set(), set()
+    result = []
+    for pair in pairs:
+        item_id, key = pair["item_id"], _key(pair["numero_ot"])
+        if item_id in seen_out or key in seen_in or item_id not in outs or key not in ins:
+            raise V2WeeklyTrackingError("Una selección no es válida, se repite o ya fue utilizada. Actualiza la semana.")
+        out_comment = str(pair.get("comentario_retiro") or "").strip()
+        in_comment = str(pair.get("comentario_incorporacion") or "").strip()
+        single = str(pair.get("motivo") or "").strip()
+        reason = " | ".join(label + value for label, value in [
+            ("General: ", general), ("Retiro: ", out_comment),
+            ("Incorporación: ", in_comment), ("", single)] if value)
+        if not reason or len(reason) > 1000:
+            raise V2WeeklyTrackingError("Cada sustitución requiere comentario general o individual (máximo 1000 caracteres en conjunto).")
+        seen_out.add(item_id)
+        seen_in.add(key)
+        outgoing = {**outs[item_id], "comentario_retiro": out_comment, "comentario_general": general}
+        incoming = {**ins[key], "comentario_incorporacion": in_comment, "comentario_general": general}
+        result.append((outgoing, incoming, reason))
+    return result
+
+
+def save_reprogramming_batch(programming_id, pairs, general, actor):
     with get_engine().begin() as conn:
         state = conn.execute(text("""
             SELECT estado FROM programacion.programacion_semanal_v2
@@ -113,19 +138,20 @@ def save_reprogramming(programming_id, item_id, numero_ot, motivo, actor):
         """), {"id": programming_id}).scalar()
         if state is None or state == "CERRADA":
             raise V2WeeklyTrackingError("La programación no existe o ya está cerrada.")
-        view = _load(conn, programming_id)
-        outgoing = next((r for r in view["retiros"] if r["programacion_item_id"] == item_id), None)
-        incoming = next((r for r in view["incorporaciones"] if r["numero_ot"] == _key(numero_ot)), None)
-        if not outgoing or not incoming:
-            raise V2WeeklyTrackingError("La selección cambió o ya fue utilizada. Actualiza y selecciona OT válidas.")
+        prepared = prepare_batch(_load(conn, programming_id), pairs, general)
         conn.execute(text("""
             INSERT INTO programacion.reprogramacion_semanal_evento_v2
             (programacion_id,item_retirado_id,ot_retirada,ot_incorporada,retirada,incorporada,motivo,actor)
             VALUES (:id,:item,:out,:in,CAST(:retirada AS jsonb),CAST(:incorporada AS jsonb),:motivo,:actor)
-        """), {"id": programming_id, "item": item_id, "out": _key(outgoing["numero_ot"]),
-               "in": incoming["numero_ot"], "retirada": json.dumps(outgoing, default=str),
-               "incorporada": json.dumps(incoming, default=str), "motivo": motivo, "actor": actor})
+        """), [{"id": programming_id, "item": outgoing["programacion_item_id"],
+               "out": _key(outgoing["numero_ot"]), "in": incoming["numero_ot"],
+               "retirada": json.dumps(outgoing, default=str), "incorporada": json.dumps(incoming, default=str),
+               "motivo": reason, "actor": actor} for outgoing, incoming, reason in prepared])
     return get_reprogramming(programming_id)
+
+
+def save_reprogramming(programming_id, item_id, numero_ot, motivo, actor):
+    return save_reprogramming_batch(programming_id, [{"item_id": item_id, "numero_ot": numero_ot, "motivo": motivo}], "", actor)
 
 def restore_reprogramming(programming_id, change_id, motivo, actor):
     motivo = str(motivo or "").strip()

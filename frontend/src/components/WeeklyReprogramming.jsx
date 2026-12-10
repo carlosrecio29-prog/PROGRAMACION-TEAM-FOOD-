@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 export async function request(id, payload, restore = false) {
-  const response = await fetch("/api/v2/programming/" + id + "/reprogramming" + (restore ? "/restore" : ""), {
+  const response = await fetch("/api/v2/programming/" + id + "/reprogramming" + (restore === "batch" ? "/batch" : restore ? "/restore" : ""), {
     cache: "no-store", credentials: "same-origin",
     ...(payload ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) } : {})
   });
@@ -13,7 +13,7 @@ export async function request(id, payload, restore = false) {
 const name = r => [r.numero_ot, r.area_codigo, r.activo_codigo, r.plan_trabajo].filter(Boolean).join(" · ");
 const hh = value => value == null ? "Sin dato" : Number(value).toLocaleString("es-CO", {maximumFractionDigits:2});
 
-export default function WeeklyReprogramming({ programmingId, closed, refreshKey, onChanged }) {
+export default function WeeklyReprogramming({ programmingId, closed, refreshKey, onChanged, historyOnly = false }) {
   const [data, setData] = useState(null);
   const [outgoing, setOutgoing] = useState("");
   const [incoming, setIncoming] = useState("");
@@ -56,7 +56,7 @@ export default function WeeklyReprogramming({ programmingId, closed, refreshKey,
   const rows = (original ? data?.original : data?.ajustada) || [];
   const visible = rows.filter(r => name(r).toLowerCase().includes(filter.toLowerCase()));
   return <section className="v2-panel weekly-tracking-unplanned" aria-label="Reprogramación auditada">
-    <h3>Reprogramación semanal auditada</h3>
+    <h3>{historyOnly ? "Historial y reincorporación" : "Reprogramación semanal auditada"}</h3>
     <p>Retira una OT pendiente e incorpora una finalizada fuera de programación. El ajuste es una conciliación posterior: no cambia el PMP original, sus indicadores, el backlog ni el cierre oficial.</p>
     {error && <p role="alert" className="v2-warning">{error}</p>}
     {notice && <p role="status">{notice}</p>}
@@ -68,7 +68,7 @@ export default function WeeklyReprogramming({ programmingId, closed, refreshKey,
         <article><span>Sustituciones registradas</span><b>{data.cambios.length}</b></article>
       </div>
       {data.conflictos.length > 0 && <p className="v2-warning">Hay {data.conflictos.length} cambios históricos que ya no coinciden con la programación o estado actual. No se aplican a la vista ajustada; permanecen en el historial.</p>}
-      {!closed && <form onSubmit={save} style={{display:"grid",gap:12}}>
+      {!closed && !historyOnly && <form onSubmit={save} style={{display:"grid",gap:12}}>
         <label>OT programada pendiente que sale
           <select required value={outgoing} onChange={e => setOutgoing(e.target.value)}>
             <option value="">Seleccionar OT ({data.retiros.length})</option>
@@ -98,7 +98,7 @@ export default function WeeklyReprogramming({ programmingId, closed, refreshKey,
           {!data.retornadas?.[group]?.length && <tr><td colSpan={4}>Sin OT retiradas.</td></tr>}</tbody></table></div>
         </div>)}
       </section>}
-      <div className="weekly-tracking-filters">
+      {!historyOnly && <><div className="weekly-tracking-filters">
         <button type="button" onClick={() => setOriginal(false)} disabled={!original}>Ver ajustada</button>
         <button type="button" onClick={() => setOriginal(true)} disabled={original}>Ver original</button>
         <label>Buscar OT<input value={filter} onChange={e => setFilter(e.target.value)} placeholder="OT, área, equipo o plan"/></label>
@@ -110,7 +110,7 @@ export default function WeeklyReprogramming({ programmingId, closed, refreshKey,
           <td>{r.finalizado === true ? "FINALIZADA" : r.anulado ? "ANULADA" : r.finalizado === false ? "PENDIENTE" : "SIN VALIDAR"}</td>
           <td>{hh(r.hh_programadas)}</td><td>{r.ajuste || "ORIGINAL"}</td>
         </tr>)}</tbody>
-      </table></div>
+      </table></div></>}
       <h4>Historial de sustituciones</h4>
       <div className="v2-table-wrap"><table>
         <thead><tr><th>Fecha</th><th>OT retirada</th><th>OT incorporada</th><th>Motivo</th><th>Registro</th></tr></thead>
