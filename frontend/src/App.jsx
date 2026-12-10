@@ -1908,7 +1908,7 @@ export default function App() {
           />
         )}{" "}
         {view === "monthly" && <MonthlyClose year={year} month={month} accessRole={accessRole} />}
-        {view === "closure" && <WeeklyClosure year={year} month={month} onOpenBacklog={(orderId) => { setBacklogOrderId(orderId); navigate("backlog"); }} />}{" "}
+        {view === "closure" && <WeeklyClosure year={year} month={month} accessRole={accessRole} onOpenBacklog={(orderId) => { setBacklogOrderId(orderId); navigate("backlog"); }} />}{" "}
         {view === "backlog" && <AccumulatedBacklog areas={dashboard?.areas || []} initialOrderId={backlogOrderId} onClearOrder={() => setBacklogOrderId("")} year={year} month={month} />}{" "}
         {view === "operationExclusions" && (
           <OperationExclusions year={year} month={month} />

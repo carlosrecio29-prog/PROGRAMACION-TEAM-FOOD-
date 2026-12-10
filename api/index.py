@@ -435,10 +435,18 @@ def v2_progress(year:int=2026, month:int=Query(9,ge=1,le=12)):
 
 
 @app.get("/api/v2/progress/report.pdf")
-def v2_progress_report_pdf(year:int=2026,month:int=Query(9,ge=1,le=12),
-                           programming_id:int|None=Query(None,ge=1)):
+def v2_progress_report_pdf(request:Request,year:int=2026,month:int=Query(9,ge=1,le=12),
+                           programming_id:int|None=Query(None,ge=1),version:str|None=Query(None,pattern="^(ajustada|general)$")):
+    if version and not request_is_admin(request):
+        raise HTTPException(403,"Solo el administrador puede consultar los informes de reprogramación.")
+    if version and programming_id is None:
+        raise HTTPException(422,"Selecciona una programación semanal cerrada.")
     try:
-        content,filename=export_progress_pdf(year,month,programming_id)
+        if version:
+            from backend.services.v2_week_closure_reports import export_closed_week_version
+            content,filename=export_closed_week_version(year,month,programming_id,version)
+        else:
+            content,filename=export_progress_pdf(year,month,programming_id)
         return StreamingResponse(
             iter([content]),media_type="application/pdf",
             headers={
