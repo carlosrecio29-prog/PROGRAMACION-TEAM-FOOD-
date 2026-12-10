@@ -559,6 +559,7 @@ async def v2_bootstrap_backlog(
         raise HTTPException(503,"No se pudo construir el backlog inicial") from exc
 
 from backend.services.v2_week_reprogramming_service import get_reprogramming, save_reprogramming, restore_reprogramming, save_reprogramming_batch
+from backend.services.v2_week_version_export import export_week_version
 import hashlib
 
 class WeekReprogrammingRequest(BaseModel):
@@ -643,9 +644,11 @@ def v2_week_tracking(programming_id:int):
         raise HTTPException(503,"No se pudo consultar el seguimiento semanal") from exc
 
 @app.get("/api/v2/programming/{programming_id}/tracking/export.xlsx")
-def v2_export_week_tracking(programming_id:int,area:str|None=None):
+def v2_export_week_tracking(programming_id:int,request:Request,area:str|None=None,version:str|None=Query(None,pattern="^(original|ajustada|general)$")):
+    if version in ("ajustada","general") and not request_is_admin(request):
+        raise HTTPException(403,"Solo el administrador puede descargar la reprogramación.")
     try:
-        content,filename=export_week_tracking_excel(programming_id,area=area)
+        content,filename=export_week_version(programming_id,version,area=area) if version else export_week_tracking_excel(programming_id,area=area)
         return StreamingResponse(
             iter([content]),
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -653,7 +656,7 @@ def v2_export_week_tracking(programming_id:int,area:str|None=None):
         )
     except V2WeeklyTrackingError as exc:
         raise HTTPException(404,str(exc)) from exc
-    except SQLAlchemyError as exc:
+    except (SQLAlchemyError, SheetSyncError) as exc:
         raise HTTPException(503,"No se pudo generar el Excel de seguimiento") from exc
 
 @app.post("/api/v2/programming/{programming_id}/tracking-file")

@@ -468,12 +468,12 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
     } catch (cause) { setError(cause.message || "No se pudo guardar el estado manual."); }
     finally { setSavingManual(null); }
   }
-  async function downloadTracking() {
+  async function downloadTracking(version = "original") {
     if (!id) return;
     try {
       setDownloading(true);
       setError("");
-      await downloadV2WeekTrackingExcel(id, areaFilter);
+      await downloadV2WeekTrackingExcel(id, version === "general" ? "" : areaFilter, version);
     } catch (cause) {
       setError(cause.message || "No se pudo descargar el Excel de seguimiento.");
     } finally {
@@ -686,9 +686,13 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
                     {reprogrammingOpenId === id ? "Ocultar reprogramación" : closed ? "Ver reprogramación" : "Reprogramar semana"}
                   </button>
                 )}
-                <button type="button" onClick={downloadTracking} disabled={downloading}>
-                  {downloading ? "Generando..." : "Descargar Excel"}
+                <button type="button" onClick={()=>downloadTracking("original")} disabled={downloading}>
+                  {downloading ? "Generando..." : "Excel original"}
                 </button>
+                {canViewAdjustment && <>
+                  <button type="button" onClick={()=>downloadTracking("ajustada")} disabled={downloading}>Excel ajustado</button>
+                  <button type="button" className="tf-export-general" onClick={()=>downloadTracking("general")} disabled={downloading} title="Resumen visual de la especialidad y semana, todas las áreas, sin listado de OT">Informe general</button>
+                </>}
               </div>
             </div>
 
@@ -697,7 +701,7 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
                 <div className="tf-plan-view-copy">
                   <span className="v2-kicker">VERSIÓN DE LA PROGRAMACIÓN</span>
                   <strong>{viewingAdjusted ? "Programación ajustada" : "Programación original"}</strong>
-                  <small>{viewingAdjusted ? "Incluye las sustituciones guardadas. Los indicadores semanales de esta pantalla cambian; los cierres, indicadores mensuales y Excel oficial conservan sus datos." : "Selección inicial de la semana · sin aplicar sustituciones."}</small>
+                  <small>{viewingAdjusted ? "Incluye las sustituciones guardadas. Los indicadores semanales de esta pantalla cambian; los cierres e indicadores mensuales conservan sus datos. Descarga el Excel original, ajustado o el informe general con los botones superiores." : "Selección inicial de la semana · sin aplicar sustituciones."}</small>
                 </div>
                 <div className="tf-reprogram-switch tf-plan-view-switch" role="group" aria-label="Consultar versión de programación">
                   <button type="button" aria-pressed={showOriginalPlan} className={showOriginalPlan?"active":""} onClick={()=>setShowOriginalPlan(true)}>Original</button>

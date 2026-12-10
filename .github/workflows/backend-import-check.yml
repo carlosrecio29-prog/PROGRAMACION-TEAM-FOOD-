@@ -53,6 +53,8 @@ jobs:
           pytest -q tests/test_sheet_sync_queue_stale_agent.py tests/test_sheet_sync_bulk_timeout.py tests/test_weekly_excel_december.py tests/test_coordinator_programming_export.py
       - name: Verificar reprogramación auditada y retorno de OT
         run: pytest -q tests/test_week_reprogramming.py tests/test_tracking_operation_display.py
+      - name: Verificar exportaciones de versiones y resumen visual
+        run: pytest -q tests/test_week_version_export.py
       - name: Verificar Excel de semana 1 de diciembre
         run: pytest -q tests/test_weekly_excel_december.py
       - name: Diagnosticar exportación real de diciembre en Vercel

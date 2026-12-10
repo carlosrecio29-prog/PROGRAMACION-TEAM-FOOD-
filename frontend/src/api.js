@@ -288,9 +288,10 @@ export async function getV2WeekTracking(programmingId) {
   return check(await fetch(`/api/v2/programming/${programmingId}/tracking`, { cache: "no-store" }));
 }
 
-export async function downloadV2WeekTrackingExcel(programmingId, area = "") {
+export async function downloadV2WeekTrackingExcel(programmingId, area = "", version = "") {
   const qs = new URLSearchParams();
   if (area) qs.set("area", area);
+  if (version) qs.set("version", version);
   const url = `/api/v2/programming/${programmingId}/tracking/export.xlsx${qs.size ? `?${qs}` : ""}`;
   const response = await fetch(url, { cache: "no-store" });
   if (!response.ok) {

@@ -910,13 +910,16 @@ def record_week_tracking(
 def export_week_tracking_excel(
     programming_id: int,
     area: str | None = None,
+    *,
+    version_data: dict | None = None,
+    version_label: str | None = None,
 ) -> tuple[bytes, str]:
     from openpyxl import Workbook
     from openpyxl.drawing.image import Image as XLImage
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
     from openpyxl.utils import get_column_letter
 
-    data = get_week_tracking(programming_id)
+    data = version_data if version_data is not None else get_week_tracking(programming_id)
     programming = data["programming"]
     rows = list(data.get("rows") or [])
     area = (area or "").strip().upper()
@@ -967,7 +970,7 @@ def export_week_tracking_excel(
         ws["A1"].font = Font(size=16, bold=True, color=green)
 
     ws.merge_cells("C1:J2")
-    ws["C1"] = f"SEGUIMIENTO DE PROGRAMACIÓN · {week_label}"
+    ws["C1"] = f"SEGUIMIENTO DE PROGRAMACIÓN · {week_label}" + (f" · {version_label}" if version_label else "")
     ws["C1"].font = Font(size=18, bold=True, color=dark_green)
     ws["C1"].alignment = Alignment(vertical="center")
 
@@ -992,7 +995,7 @@ def export_week_tracking_excel(
     finalized = sum(1 for row in rows if row.get("finalizado") is True)
     pending = sum(1 for row in rows if row.get("finalizado") is False)
     unmatched = sum(1 for row in rows if row.get("finalizado") is None)
-    progress = _pct(finalized, total)
+    progress = _pct(finalized, total - sum(bool(row.get("anulado")) for row in rows)) if version_label else _pct(finalized, total)
 
     cards = [
         ("A5:C5", "PROGRAMADAS", total, green, light_green),
@@ -1034,11 +1037,13 @@ def export_week_tracking_excel(
     for row_number, row in enumerate(rows, 8):
         finalized_row = row.get("finalizado") is True
         state = (
-            "FINALIZADA" if finalized_row
+            "ANULADA" if version_label and row.get("anulado")
+            else "FINALIZADA" if finalized_row
             else "PENDIENTE" if row.get("finalizado") is False
             else "SIN VALIDAR"
         )
-        origin = "BACKLOG" if row.get("origen") == "BACKLOG" or row.get("origen_backlog") else "PMP DEL MES"
+        incorporated = bool(version_label and row.get("ajuste") == "INCORPORADA FUERA DE PROGRAMACIÓN")
+        origin = "INCORPORADA" if incorporated else "BACKLOG" if row.get("origen") == "BACKLOG" or row.get("origen_backlog") else "PMP DEL MES"
         values = [
             state,
             row.get("numero_ot") or "SIN ASIGNAR",
@@ -1046,11 +1051,11 @@ def export_week_tracking_excel(
             row.get("activo_codigo") or "",
             row.get("activo_descripcion") or "",
             row.get("plan_trabajo") or "",
-            "EQUIPO DETENIDO" if row.get("requiere_parada") else "EQUIPO OPERANDO",
+            "SIN DATO" if incorporated and row.get("requiere_parada") is None else "EQUIPO DETENIDO" if row.get("requiere_parada") else "EQUIPO OPERANDO",
             origin,
             row.get("personas") if row.get("personas") is not None else "",
             row.get("tiempo_min") if row.get("tiempo_min") is not None else "",
-            float(row.get("hh_programadas") or 0),
+            "SIN DATO" if version_label and row.get("hh_programadas") is None else float(row.get("hh_programadas") or 0),
             row.get("estado_calendario") or "",
         ]
         for col, value in enumerate(values, 1):
