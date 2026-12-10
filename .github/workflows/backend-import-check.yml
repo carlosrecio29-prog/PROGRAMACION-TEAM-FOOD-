@@ -53,6 +53,8 @@ jobs:
         run: |
           pip install pytest
           pytest -q tests/test_sheet_sync_queue_stale_agent.py tests/test_sheet_sync_bulk_timeout.py tests/test_weekly_excel_december.py tests/test_coordinator_programming_export.py
+      - name: Verificar validación de origen y recuperación de planes
+        run: pytest -q tests/test_google_sheet_daily_sync.py
       - name: Verificar reprogramación auditada y retorno de OT
         run: pytest -q tests/test_week_reprogramming.py tests/test_tracking_operation_display.py
       - name: Verificar exportaciones de versiones y resumen visual
