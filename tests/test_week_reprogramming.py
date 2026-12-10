@@ -42,3 +42,21 @@ def test_return_to_origin_and_restore():
     assert len(restored["cambios"]) == 4
     closed = build_view({**tracking,"programming":{"estado":"CERRADA"}}, outside, changes)
     assert not any(closed["retornadas"].values())
+
+
+def test_batch_comments_and_duplicate_validation():
+    import pytest
+    from backend.services.v2_week_reprogramming_service import prepare_batch
+    from backend.services.v2_week_tracking_service import V2WeeklyTrackingError
+    view = {"retiros":[{"programacion_item_id":1,"numero_ot":"A"},{"programacion_item_id":2,"numero_ot":"B"}],
+            "incorporaciones":[{"numero_ot":"C"},{"numero_ot":"D"}]}
+    pairs = [{"item_id":1,"numero_ot":"C","comentario_retiro":"Repuesto"},
+             {"item_id":2,"numero_ot":"D","comentario_incorporacion":"Prioridad"}]
+    result = prepare_batch(view,pairs,"Producción")
+    assert len(result)==2 and "General: Producción" in result[0][2]
+    assert result[0][0]["comentario_retiro"]=="Repuesto"
+    assert result[1][1]["comentario_incorporacion"]=="Prioridad"
+    with pytest.raises(V2WeeklyTrackingError):
+        prepare_batch(view,[pairs[0],pairs[0]],"General")
+    with pytest.raises(V2WeeklyTrackingError):
+        prepare_batch(view,[{"item_id":1,"numero_ot":"C"}],"")

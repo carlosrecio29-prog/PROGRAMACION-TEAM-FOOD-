@@ -558,7 +558,7 @@ async def v2_bootstrap_backlog(
     except SQLAlchemyError as exc:
         raise HTTPException(503,"No se pudo construir el backlog inicial") from exc
 
-from backend.services.v2_week_reprogramming_service import get_reprogramming, save_reprogramming, restore_reprogramming
+from backend.services.v2_week_reprogramming_service import get_reprogramming, save_reprogramming, restore_reprogramming, save_reprogramming_batch
 import hashlib
 
 class WeekReprogrammingRequest(BaseModel):
@@ -589,6 +589,32 @@ def v2_save_reprogramming(programming_id: int, body: WeekReprogrammingRequest, r
         raise HTTPException(422, str(exc)) from exc
     except SQLAlchemyError as exc:
         raise HTTPException(503, "No se pudo guardar la sustitución; actualiza antes de reintentar.") from exc
+
+class WeekReprogrammingPair(BaseModel):
+    item_id: int = Field(gt=0)
+    numero_ot: str = Field(min_length=1, max_length=200)
+    comentario_retiro: str = Field("", max_length=300)
+    comentario_incorporacion: str = Field("", max_length=300)
+
+class WeekReprogrammingBatchRequest(BaseModel):
+    pairs: list[WeekReprogrammingPair] = Field(min_length=1, max_length=200)
+    comentario_general: str = Field("", max_length=300)
+    confirmado: bool = False
+
+@app.post("/api/v2/programming/{programming_id}/reprogramming/batch")
+def v2_save_reprogramming_batch(programming_id: int, body: WeekReprogrammingBatchRequest, request: Request):
+    if not request_is_admin(request):
+        raise HTTPException(403, "Solo el administrador puede reprogramar.")
+    if not body.confirmado:
+        raise HTTPException(422, "Confirma la ejecución de las OT incorporadas en este corte.")
+    token = request.cookies.get(COOKIE_NAME, "")
+    actor = "sesion-admin:" + hashlib.sha256(("reprogramming:" + token).encode()).hexdigest()[:16]
+    try:
+        return save_reprogramming_batch(programming_id, [p.model_dump() for p in body.pairs], body.comentario_general, actor)
+    except (V2WeeklyTrackingError, SheetSyncError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "No se pudo guardar el lote; actualiza antes de reintentar.") from exc
 
 class WeekReprogrammingRestoreRequest(BaseModel):
     cambio_id: int

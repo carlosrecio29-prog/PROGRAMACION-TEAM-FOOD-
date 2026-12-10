@@ -13,7 +13,7 @@ import {
   syncGoogleSheetNow,
 } from "../api";
 import Badge from "../shared/Badge";
-import WeeklyReprogramming from "./WeeklyReprogramming";
+import WeeklyReprogramming, { request as reprogrammingRequest } from "./WeeklyReprogramming";
 
 const SPEC_NAMES = {
   MEC: "Mecánica",
@@ -76,6 +76,18 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
   const [downloading, setDownloading] = useState(false);
   const [showUnplanned, setShowUnplanned] = useState(false);
   const [reprogrammingOpenId, setReprogrammingOpenId] = useState(null);
+  const [reprogrammingData, setReprogrammingData] = useState(null);
+  const [reprogrammingError, setReprogrammingError] = useState("");
+  const [reprogrammingBusy, setReprogrammingBusy] = useState(false);
+  const [reprogrammingRevision, setReprogrammingRevision] = useState(0);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [showOriginalPlan, setShowOriginalPlan] = useState(false);
+  const [withdraw, setWithdraw] = useState([]);
+  const [include, setInclude] = useState([]);
+  const [outComments, setOutComments] = useState({});
+  const [inComments, setInComments] = useState({});
+  const [generalComment, setGeneralComment] = useState("");
+  const [confirmedAdjustment, setConfirmedAdjustment] = useState(false);
   const [monthlyProgress, setMonthlyProgress] = useState([]);
   const [savingManual, setSavingManual] = useState(null);
   const [sheetSync, setSheetSync] = useState(null);
@@ -326,6 +338,60 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
   const weeklyProgress = Math.max(0, Math.min(100, otPct));
   const weeklyHhProgress = Math.max(0, Math.min(100, hhPct));
   const liveRows = tracking?.rows || [];
+  const adjustment = reprogrammingData?.programming?.id === id ? reprogrammingData : null;
+  const adjustmentMode = accessRole === "admin" && !!id && reprogrammingOpenId === id && !closed;
+  const eligibleOut = new Set((adjustment?.retiros || []).map(r => Number(r.programacion_item_id)));
+  const eligibleIn = new Set((adjustment?.incorporaciones || []).map(r => String(r.numero_ot).trim().toUpperCase()));
+  const appliedIn = new Set((adjustment?.ajustada || []).filter(r => r.ajuste === "INCORPORADA FUERA DE PROGRAMACIÓN").map(r => String(r.numero_ot).trim().toUpperCase()));
+  const keyOT = value => String(value || "").trim().toUpperCase();
+  const tableRows = adjustmentMode && adjustment && !showOriginalPlan ? adjustment.ajustada : liveRows;
+  useEffect(() => {
+    let active = true;
+    setReprogrammingData(null); setReprogrammingError("");
+    if (id && accessRole === "admin" && reprogrammingOpenId === id) {
+      reprogrammingRequest(id).then(result => { if (active) setReprogrammingData(result); })
+        .catch(e => { if (active) setReprogrammingError(e.message); });
+    }
+    return () => { active = false; };
+  }, [id, accessRole, reprogrammingOpenId, latest?.id, reprogrammingRevision]);
+  useEffect(() => {
+    setWithdraw([]); setInclude([]); setOutComments({}); setInComments({});
+    setGeneralComment(""); setConfirmedAdjustment(false); setShowOriginalPlan(false); setHistoryOpen(false);
+  }, [id, reprogrammingOpenId]);
+  function toggleWithdrawal(row) {
+    const key = Number(row.programacion_item_id);
+    setWithdraw(prev => prev.includes(key) ? prev.filter(v => v !== key) : [...prev,key]);
+    setConfirmedAdjustment(false);
+  }
+  function toggleInclusion(row) {
+    const key = keyOT(row.numero_ot);
+    setInclude(prev => prev.includes(key) ? prev.filter(v => v !== key) : [...prev,key]);
+    setConfirmedAdjustment(false);
+  }
+  const batchReady = !!adjustment && withdraw.length > 0 && withdraw.length === include.length &&
+    withdraw.length <= 200 && withdraw.every((v,i) => eligibleOut.has(v) && eligibleIn.has(include[i]) &&
+      (generalComment.trim() || (outComments[v] || "").trim() || (inComments[include[i]] || "").trim()));
+  async function saveAdjustmentBatch() {
+    if (!batchReady || !confirmedAdjustment || reprogrammingBusy) return;
+    setReprogrammingBusy(true); setReprogrammingError("");
+    try {
+      const pairs = withdraw.map((v,i) => ({item_id:v, numero_ot:include[i],
+        comentario_retiro:(outComments[v] || "").trim(), comentario_incorporacion:(inComments[include[i]] || "").trim()}));
+      const result = await reprogrammingRequest(id, {pairs, comentario_general:generalComment.trim(), confirmado:true}, "batch");
+      setReprogrammingData(result); setWithdraw([]); setInclude([]); setOutComments({}); setInComments({});
+      setGeneralComment(""); setConfirmedAdjustment(false); setShowOriginalPlan(false);
+      setMessage("Sustituciones guardadas. La programación original permanece intacta.");
+      setReprogrammingRevision(v => v + 1);
+    } catch (e) { setReprogrammingError(e.message); }
+    finally { setReprogrammingBusy(false); }
+  }
+  function outsideCell(row) {
+    const key = keyOT(row.numero_ot);
+    return <td>{appliedIn.has(key) ? <Badge tone="ok">Incorporada al ajuste</Badge> : <>
+      <label><input type="checkbox" checked={include.includes(key)} disabled={reprogrammingBusy || !eligibleIn.has(key)} onChange={() => toggleInclusion(row)}/> Añadir</label>
+      {include.includes(key) && <textarea aria-label={"Comentario incorporación " + key} maxLength={300} value={inComments[key] || ""} onChange={e => setInComments(prev => ({...prev,[key]:e.target.value}))} placeholder="Comentario opcional por OT" rows={2}/>}
+    </>}</td>;
+  }
   const unplanned = tracking?.unplanned || {};
   const unplannedSummary = unplanned.summary || {};
   const monthlyVerified = tracking?.monthly_verified || {};
@@ -349,15 +415,15 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
   );
   const areas = useMemo(() => {
     const unique = new Map();
-    liveRows.forEach((row) => {
+    tableRows.forEach((row) => {
       const code = row.area_codigo || "SIN ÁREA";
       if (!unique.has(code)) unique.set(code, row.area_nombre || "");
     });
     return [...unique.entries()].sort((a, b) => String(a[0]).localeCompare(String(b[0])));
-  }, [liveRows]);
+  }, [tableRows]);
   const visibleRows = useMemo(() => {
     const term = search.trim().toLowerCase();
-    return liveRows.filter((row) => {
+    return tableRows.filter((row) => {
       if (areaFilter && String(row.area_codigo || "") !== areaFilter) return false;
       if (!term) return true;
       return [
@@ -366,7 +432,7 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
         row.plan_trabajo, row.descripcion_grupo, row.estado_calendario,
       ].some((value) => String(value || "").toLowerCase().includes(term));
     });
-  }, [liveRows, areaFilter, search]);
+  }, [tableRows, areaFilter, search]);
 
   async function saveManualStatus(row, estado) {
     const comentario = estado === "ANULADA" ? window.prompt("Motivo de la anulación:") : "";
@@ -586,7 +652,7 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
                 </button>
                 {accessRole === "admin" && id && (
                   <button type="button" aria-expanded={reprogrammingOpenId === id}
-                    onClick={() => setReprogrammingOpenId(reprogrammingOpenId === id ? null : id)}>
+                    onClick={() => { const next = reprogrammingOpenId === id ? null : id; setReprogrammingOpenId(next); if (next && !closed) {setShowUnplanned(true); setShowAllWeeklyOutside(true);} }}>
                     {reprogrammingOpenId === id ? "Ocultar reprogramación" : closed ? "Ver reprogramación" : "Reprogramar semana"}
                   </button>
                 )}
@@ -597,9 +663,35 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
             </div>
 
             {accessRole === "admin" && id && reprogrammingOpenId === id && (
-              <WeeklyReprogramming key={id} programmingId={id} closed={closed} refreshKey={latest?.id} />
+              <section className="v2-panel">
+                <h4>{closed ? "Reprogramación · solo lectura" : "Modo reprogramación"}</h4>
+                <p>Marca las OT pendientes en Programación de la semana y las finalizadas que entran en OT fuera de programación. Se sustituyen una por una según el orden en que las selecciones.</p>
+                {reprogrammingError && <p className="v2-warning" role="alert">{reprogrammingError}</p>}
+                {!adjustment && !reprogrammingError && <p>Consultando ajustes…</p>}
+                {adjustment && <>
+                  <p><b>Original: {adjustment.original_resumen.cumplimiento_ot ?? "—"}% · Ajustada: {adjustment.ajustada_resumen.cumplimiento_ot ?? "—"}%</b> (los indicadores oficiales no cambian).</p>
+                  {!!adjustment.conflictos.length && <p className="v2-warning">Hay ajustes que requieren revisión en el historial.</p>}
+                </>}
+                {adjustmentMode && <>
+                  <div style={{display:"flex",gap:12,flexWrap:"wrap"}}>
+                    <b>{withdraw.length} OT a retirar</b><b>{include.length} OT a incorporar</b>
+                    <button type="button" onClick={()=>setShowOriginalPlan(v=>!v)}>{showOriginalPlan ? "Ver ajustada" : "Ver original"}</button>
+                  </div>
+                  <label>Comentario general (opcional si registras comentarios individuales)
+                    <textarea maxLength={300} rows={2} value={generalComment} onChange={e=>setGeneralComment(e.target.value)} placeholder="Motivo común para todas las sustituciones"/>
+                  </label>
+                  {withdraw.length > 0 && <p>Correspondencia: {withdraw.map((v,i) => (adjustment?.retiros.find(r=>Number(r.programacion_item_id)===v)?.numero_ot || v) + " → " + (include[i] || "por seleccionar")).join(" · ")}</p>}
+                  <label><input type="checkbox" checked={confirmedAdjustment} onChange={e=>setConfirmedAdjustment(e.target.checked)}/> Confirmo que las OT incorporadas se ejecutaron en este corte.</label>
+                  <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+                    <button type="button" className="v2-primary" disabled={!batchReady || !confirmedAdjustment || reprogrammingBusy} onClick={saveAdjustmentBatch}>{reprogrammingBusy ? "Guardando…" : "Guardar sustituciones"}</button>
+                    <button type="button" disabled={reprogrammingBusy} onClick={()=>{setWithdraw([]);setInclude([]);setOutComments({});setInComments({});setGeneralComment("");setConfirmedAdjustment(false);}}>Limpiar selección</button>
+                  </div>
+                </>}
+                <button type="button" onClick={()=>setHistoryOpen(v=>!v)}>{historyOpen ? "Ocultar historial" : "Ver historial y reincorporar"}</button>
+                {historyOpen && <WeeklyReprogramming key={id + ":" + reprogrammingRevision} programmingId={id} closed={closed} refreshKey={latest?.id} historyOnly onChanged={()=>setReprogrammingRevision(v=>v+1)}/>}
+              </section>
             )}
-            {showUnplanned && useAuditedOutside && (
+            {(showUnplanned || adjustmentMode) && useAuditedOutside && (
               <section className="v2-panel weekly-tracking-unplanned weekly-tracking-unplanned-inline" aria-label="Finalizaciones fuera de programación detectadas en la semana seleccionada">
               <div className="v2-section-head">
                 <div>
@@ -625,6 +717,7 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
                       <thead>
                         <tr>
                           <th>OT</th>
+                          {adjustmentMode && <th>Incorporar / comentario</th>}
                           <th>Detección en sincronización</th>
                           <th>¿Fue programada alguna vez?</th>
                           <th>Área</th>
@@ -636,6 +729,7 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
                         {(showAllWeeklyOutside ? weeklyOutside.rows : weeklyOutside.rows.slice(0,20)).map(item => (
                           <tr key={item.numero_ot}>
                             <td><b>{item.numero_ot}</b></td>
+                            {adjustmentMode && outsideCell(item)}
                             <td>
                               {when(item.detectado_en)}
                               {item.primera_observacion && <small>Ya finalizada en primera lectura</small>}
@@ -656,7 +750,7 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
                           </tr>
                         ))}
                         {!weeklyOutside.rows.length && (
-                          <tr><td colSpan="6" className="v2-empty">
+                          <tr><td colSpan={adjustmentMode ? 7 : 6} className="v2-empty">
                             No se detectaron finalizaciones fuera de la programación de esta semana.
                           </td></tr>
                         )}
@@ -703,7 +797,7 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
               </label>
               <div className="weekly-tracking-visible">
                 <span>Visibles</span>
-                <b>{visibleRows.length} / {liveRows.length}</b>
+                <b>{visibleRows.length} / {tableRows.length}</b>
               </div>
             </div>
 
@@ -721,6 +815,7 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
                     <th>H-H</th>
                     <th>Estado calendario</th>
                     <th>Actualizar</th>
+                    {adjustmentMode && <th>Retirar / comentario</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -730,7 +825,7 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
                     const annulledRow = row.anulado === true;
                     return (
                       <tr
-                        key={row.programacion_item_id}
+                        key={row.programacion_item_id || "inc:" + row.numero_ot}
                         className={done ? "tracking-row-finished" : pendingRow ? "tracking-row-pending" : "tracking-row-unchecked"}
                       >
                         <td>
@@ -740,13 +835,13 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
                               ? <Badge tone="warn">PENDIENTE</Badge>
                               : <Badge>SIN VALIDAR</Badge>}
                         </td>
-                        <td><b>{row.numero_ot || "SIN ASIGNAR"}</b></td>
+                        <td><b>{row.numero_ot || "SIN ASIGNAR"}</b>{row.ajuste === "INCORPORADA FUERA DE PROGRAMACIÓN" && <small><Badge tone="ok">Incorporada</Badge></small>}</td>
                         <td><Badge>{row.area_codigo || "—"}</Badge><small>{row.area_nombre || ""}</small></td>
                         <td><b>{row.activo_codigo || "—"}</b><small>{row.activo_descripcion || ""}</small></td>
                         <td><span className="v2-plan">{row.plan_trabajo || "—"}</span><small>{row.descripcion_grupo || ""}</small></td>
-                        <td>{row.requiere_parada ? <Badge tone="stop">Equipo detenido</Badge> : <Badge tone="ok">Equipo operando</Badge>}</td>
-                        <td>{row.origen === "BACKLOG" || row.origen_backlog ? <Badge tone="backlog">BACKLOG</Badge> : <Badge>PMP DEL MES</Badge>}</td>
-                        <td><b>{fmt(row.hh_programadas)}</b></td>
+                        <td>{row.programacion_item_id == null ? "—" : row.requiere_parada ? <Badge tone="stop">Equipo detenido</Badge> : <Badge tone="ok">Equipo operando</Badge>}</td>
+                        <td>{row.programacion_item_id == null ? <Badge>FUERA DE PROGRAMACIÓN</Badge> : row.origen === "BACKLOG" || row.origen_backlog ? <Badge tone="backlog">BACKLOG</Badge> : <Badge>PMP DEL MES</Badge>}</td>
+                        <td><b>{row.hh_programadas == null ? "Sin dato" : fmt(row.hh_programadas)}</b></td>
                         <td>
                           <span>{row.estado_calendario || (latest ? "Sin coincidencia" : "Aún sin carga")}</span>
                           {row.coincidencia === "GOOGLE_SHEETS_HISTORICO" && (
@@ -755,21 +850,25 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
                           {row.discrepancia_manual_excel && <small className="tracking-discrepancy">Difiere del estado manual</small>}
                         </td>
                         <td>
-                          {!closed && <select value={row.estado_manual || ""} disabled={savingManual === row.programacion_item_id} onChange={(event) => event.target.value && saveManualStatus(row, event.target.value)}>
+                          {!closed && row.programacion_item_id != null && !adjustmentMode && <select value={row.estado_manual || ""} disabled={savingManual === row.programacion_item_id} onChange={(event) => event.target.value && saveManualStatus(row, event.target.value)}>
                             <option value="">Automático</option><option value="FINALIZADA">Finalizada</option><option value="PENDIENTE">Pendiente</option><option value="ANULADA">Anulada</option>
                           </select>}
                           {row.origen_estado === "MANUAL" && <small>Manual</small>}
                         </td>
+                        {adjustmentMode && <td>{row.programacion_item_id != null && eligibleOut.has(Number(row.programacion_item_id)) ? <>
+                          <label><input type="checkbox" checked={withdraw.includes(Number(row.programacion_item_id))} disabled={reprogrammingBusy} onChange={()=>toggleWithdrawal(row)}/> Quitar</label>
+                          {withdraw.includes(Number(row.programacion_item_id)) && <textarea aria-label={"Comentario retiro " + row.numero_ot} rows={2} maxLength={300} placeholder="Comentario opcional por OT" value={outComments[row.programacion_item_id] || ""} onChange={e=>setOutComments(prev=>({...prev,[row.programacion_item_id]:e.target.value}))}/>}
+                        </> : "—"}</td>}
                       </tr>
                     );
                   })}
                   {!visibleRows.length && (
-                    <tr><td colSpan="10" className="v2-empty">No hay actividades con estos filtros.</td></tr>
+                    <tr><td colSpan={adjustmentMode ? 11 : 10} className="v2-empty">No hay actividades con estos filtros.</td></tr>
                   )}
                 </tbody>
               </table>
             </div>
-            {showUnplanned && !useAuditedOutside && (
+            {(showUnplanned || adjustmentMode) && !useAuditedOutside && (
               <div className="weekly-tracking-unplanned weekly-tracking-unplanned-inline">
             <div className="v2-section-head">
               <div>
@@ -815,6 +914,7 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
                   <tr>
                     <th>Fecha fin</th>
                     <th>OT</th>
+                    {adjustmentMode && <th>Incorporar / comentario</th>}
                     <th>Área</th>
                     <th>Equipo</th>
                     <th>Plan de trabajo</th>
@@ -831,6 +931,7 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
                         <b>{row.numero_ot || "—"}</b>
                         {row.nueva_ultima_carga && <small><Badge tone="warn">NUEVA</Badge></small>}
                       </td>
+                      {adjustmentMode && outsideCell(row)}
                       <td><Badge>{row.area_codigo || "—"}</Badge><small>{row.area_nombre || ""}</small></td>
                       <td><b>{row.activo_codigo || "—"}</b><small>{row.activo_descripcion || ""}</small></td>
                       <td><span className="v2-plan">{row.plan_trabajo || "—"}</span></td>
@@ -846,7 +947,7 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
                   ))}
                   {!unplannedRows.length && (
                     <tr>
-                      <td colSpan="8" className="v2-empty">
+                      <td colSpan={adjustmentMode ? 9 : 8} className="v2-empty">
                         No se han detectado OT finalizadas fuera de la programación para esta semana.
                       </td>
                     </tr>
