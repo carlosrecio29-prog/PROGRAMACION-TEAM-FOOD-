@@ -399,3 +399,16 @@
 .tf-reprogram-history form textarea{padding:8px;border:1px solid #cbdce8;border-radius:8px;font:inherit;resize:vertical}
 @media(max-width:760px){.tf-reprogram-panel{padding:12px;gap:11px}.tf-reprogram-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.tf-reprogram-editor{grid-template-columns:1fr}.tf-reprogram-header-actions{justify-content:flex-start}.tf-reprogram-steps{gap:8px}.tf-reprogram-footer-actions{width:100%;justify-content:flex-end}}
 @media(max-width:420px){.tf-reprogram-kpi{padding:10px}.tf-reprogram-kpi strong{font-size:24px}.tf-reprogram-footer-actions button{flex:1}.tf-reprogram-heading{min-width:0}}
+
+/* Consulta de versiones independiente del editor de reprogramación. */
+.tf-plan-view-bar{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin:0 0 12px;padding:12px 15px;border:1px solid #ccdfeb;border-radius:11px;background:linear-gradient(115deg,#f2f8fd,#fff)}
+.tf-plan-view-copy{display:grid;gap:4px;flex:1;min-width:220px}
+.tf-plan-view-copy strong{color:#173653;font-size:15px;line-height:1.3}
+.tf-plan-view-copy small{color:#62788b;font-size:11px;line-height:1.4}
+.tf-plan-view-switch button{min-height:34px;padding:8px 18px;font-size:12px}
+.tf-plan-view-summary{display:flex;gap:10px 18px;flex-wrap:wrap;align-items:center;margin:0 0 12px;padding:10px 14px;border:1px solid #dce7ef;border-radius:9px;background:#f8fbfd;color:#526b80;font-size:12px}
+.tf-plan-view-summary span b{color:#174d84;margin-right:4px;font-size:14px}
+.tf-plan-view-summary span:nth-child(2) b,.tf-plan-view-summary span:nth-child(3) b{color:#24875a}
+.tf-plan-view-summary small{color:#89591e}
+.tf-plan-retry{margin-left:8px;border:1px solid #c4d7e5;border-radius:7px;background:white;color:#174d84;padding:5px 10px;font:inherit;font-weight:700;cursor:pointer}
+@media(max-width:520px){.tf-plan-view-switch{width:100%}.tf-plan-view-switch button{flex:1}.tf-plan-view-copy{min-width:0}}

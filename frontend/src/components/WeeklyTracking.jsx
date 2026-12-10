@@ -81,7 +81,7 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
   const [reprogrammingBusy, setReprogrammingBusy] = useState(false);
   const [reprogrammingRevision, setReprogrammingRevision] = useState(0);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [showOriginalPlan, setShowOriginalPlan] = useState(false);
+  const [planView, setPlanView] = useState({ id: null, original: true });
   const [withdraw, setWithdraw] = useState([]);
   const [include, setInclude] = useState([]);
   const [outComments, setOutComments] = useState({});
@@ -340,27 +340,34 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
   const liveRows = tracking?.rows || [];
   const adjustment = reprogrammingData?.programming?.id === id ? reprogrammingData : null;
   const adjustmentMode = accessRole === "admin" && !!id && reprogrammingOpenId === id && !closed;
+  const canViewAdjustment = accessRole === "admin" && !!id;
+  const showOriginalPlan = !canViewAdjustment || planView.id !== id || planView.original;
+  const setShowOriginalPlan = original => setPlanView({ id, original });
+  const viewingAdjusted = canViewAdjustment && !showOriginalPlan;
+  const needsAdjustment = canViewAdjustment && (viewingAdjusted || reprogrammingOpenId === id);
   const eligibleOut = new Set((adjustment?.retiros || []).map(r => Number(r.programacion_item_id)));
   const eligibleIn = new Set((adjustment?.incorporaciones || []).map(r => String(r.numero_ot).trim().toUpperCase()));
   const appliedIn = new Set((adjustment?.ajustada || []).filter(r => r.ajuste === "INCORPORADA FUERA DE PROGRAMACIÓN").map(r => String(r.numero_ot).trim().toUpperCase()));
   const keyOT = value => String(value || "").trim().toUpperCase();
   const operationChanges = closed ? [] : (tracking?.excluidas_por_operacion || []);
   const excludedOperationOTs = new Set(operationChanges.map(row => keyOT(row.numero_ot)));
-  const tableRows = adjustmentMode && adjustment && !showOriginalPlan
-    ? adjustment.ajustada.filter(row => !excludedOperationOTs.has(keyOT(row.numero_ot)))
+  // La consulta de la versión ajustada no depende del modo de edición.
+  // Si todavía no está disponible, no presentar la original como si fuera ajustada.
+  const tableRows = viewingAdjusted
+    ? (adjustment?.ajustada || []).filter(row => !excludedOperationOTs.has(keyOT(row.numero_ot)))
     : liveRows;
   useEffect(() => {
     let active = true;
     setReprogrammingData(null); setReprogrammingError("");
-    if (id && accessRole === "admin" && reprogrammingOpenId === id) {
+    if (needsAdjustment) {
       reprogrammingRequest(id).then(result => { if (active) setReprogrammingData(result); })
         .catch(e => { if (active) setReprogrammingError(e.message); });
     }
     return () => { active = false; };
-  }, [id, accessRole, reprogrammingOpenId, latest?.id, reprogrammingRevision]);
+  }, [id, needsAdjustment, tracking, reprogrammingRevision]);
   useEffect(() => {
     setWithdraw([]); setInclude([]); setOutComments({}); setInComments({});
-    setGeneralComment(""); setConfirmedAdjustment(false); setShowOriginalPlan(false); setHistoryOpen(false);
+    setGeneralComment(""); setConfirmedAdjustment(false); setHistoryOpen(false);
   }, [id, reprogrammingOpenId]);
   function toggleWithdrawal(row) {
     const key = Number(row.programacion_item_id);
@@ -650,7 +657,7 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
                 <p>Las OT finalizadas permanecen visibles y se tachan automáticamente. Las pendientes continúan activas para seguimiento.</p>
               </div>
               <div className="weekly-tracking-board-actions">
-                <Badge tone="ok">{liveRows.filter((row) => row.finalizado === true).length} tachadas</Badge>
+                <Badge tone="ok">{viewingAdjusted && !adjustment ? "Consultando…" : `${tableRows.filter((row) => row.finalizado === true).length} tachadas`}</Badge>
                 <button
                   type="button"
                   className={showUnplanned ? "unplanned-toggle active" : "unplanned-toggle"}
@@ -661,7 +668,7 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
                 </button>
                 {accessRole === "admin" && id && (
                   <button type="button" className={"tf-reprogram-toggle"+(reprogrammingOpenId === id?" active":"")} aria-expanded={reprogrammingOpenId === id}
-                    onClick={() => { const next = reprogrammingOpenId === id ? null : id; setReprogrammingOpenId(next); if (next && !closed) {setShowUnplanned(true); setShowAllWeeklyOutside(true);} }}>
+                    onClick={() => { const next = reprogrammingOpenId === id ? null : id; setReprogrammingOpenId(next); if (next && !closed) {setShowOriginalPlan(false); setShowUnplanned(true); setShowAllWeeklyOutside(true);} }}>
                     {reprogrammingOpenId === id ? "Ocultar reprogramación" : closed ? "Ver reprogramación" : "Reprogramar semana"}
                   </button>
                 )}
@@ -671,6 +678,33 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
               </div>
             </div>
 
+            {canViewAdjustment && (
+              <div className="tf-plan-view-bar">
+                <div className="tf-plan-view-copy">
+                  <span className="v2-kicker">VERSIÓN DE LA PROGRAMACIÓN</span>
+                  <strong>{viewingAdjusted ? "Programación ajustada" : "Programación original"}</strong>
+                  <small>{viewingAdjusted ? "Incluye las sustituciones guardadas. Los indicadores oficiales y el Excel existente conservan el plan original." : "Selección inicial de la semana · sin aplicar sustituciones."}</small>
+                </div>
+                <div className="tf-reprogram-switch tf-plan-view-switch" role="group" aria-label="Consultar versión de programación">
+                  <button type="button" aria-pressed={showOriginalPlan} className={showOriginalPlan?"active":""} onClick={()=>setShowOriginalPlan(true)}>Original</button>
+                  <button type="button" aria-pressed={viewingAdjusted} className={viewingAdjusted?"active":""} onClick={()=>setShowOriginalPlan(false)}>Ajustada</button>
+                </div>
+              </div>
+            )}
+            {viewingAdjusted && !adjustment && reprogrammingOpenId !== id && (
+              <div className={reprogrammingError?"tf-reprogram-alert":"tf-reprogram-hint"} role="status">
+                {reprogrammingError || "Consultando la programación ajustada…"}
+                {reprogrammingError && <button type="button" className="tf-plan-retry" onClick={()=>setReprogrammingRevision(v=>v+1)}>Reintentar</button>}
+              </div>
+            )}
+            {viewingAdjusted && adjustment && reprogrammingOpenId !== id && (
+              <div className="tf-plan-view-summary">
+                <span><b>{adjustment.original_resumen.cumplimiento_ot == null ? "—" : fmt(adjustment.original_resumen.cumplimiento_ot)+"%"}</b> Original</span>
+                <span><b>{adjustment.ajustada_resumen.cumplimiento_ot == null ? "—" : fmt(adjustment.ajustada_resumen.cumplimiento_ot)+"%"}</b> Ajustada</span>
+                <span><b>{appliedIn.size}</b> OT incorporadas al ajuste</span>
+                {!!adjustment.conflictos.length && <small>Hay ajustes que requieren revisión en el historial.</small>}
+              </div>
+            )}
             {accessRole === "admin" && id && reprogrammingOpenId === id && (
               <section className="v2-panel tf-reprogram-panel" aria-label="Reprogramación semanal">
                 <header className="tf-reprogram-header">
@@ -710,10 +744,7 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
                 {adjustmentMode && <>
                   <div className="tf-reprogram-toolbar">
                     <div className="tf-reprogram-steps"><span><b>1</b> Retirar pendientes</span><span><b>2</b> Incorporar finalizadas</span><span><b>3</b> Justificar y guardar</span></div>
-                    <div className="tf-reprogram-switch" role="group" aria-label="Vista de programación">
-                      <button type="button" aria-pressed={!showOriginalPlan} className={!showOriginalPlan?"active":""} onClick={()=>setShowOriginalPlan(false)}>Ajustada</button>
-                      <button type="button" aria-pressed={showOriginalPlan} className={showOriginalPlan?"active":""} onClick={()=>setShowOriginalPlan(true)}>Original</button>
-                    </div>
+                    <small>Usa el selector superior para consultar la versión original o ajustada.</small>
                   </div>
                   <div className="tf-reprogram-editor">
                     <label className="tf-reprogram-field"><span>Comentario general <small>Opcional si justificas cada sustitución</small></span>
@@ -776,7 +807,7 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
                       <tbody>
                         {(showAllWeeklyOutside ? weeklyOutside.rows : weeklyOutside.rows.slice(0,20)).map(item => (
                           <tr key={item.numero_ot}>
-                            <td><b>{item.numero_ot}</b></td>
+                            <td><b>{item.numero_ot}</b>{viewingAdjusted && !adjustmentMode && appliedIn.has(keyOT(item.numero_ot)) && <small><Badge tone="ok">Incorporada al ajuste</Badge></small>}</td>
                             {adjustmentMode && outsideCell(item)}
                             <td>
                               {when(item.detectado_en)}
@@ -898,7 +929,7 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
                           {row.discrepancia_manual_excel && <small className="tracking-discrepancy">Difiere del estado manual</small>}
                         </td>
                         <td>
-                          {!closed && row.programacion_item_id != null && !adjustmentMode && <select value={row.estado_manual || ""} disabled={savingManual === row.programacion_item_id} onChange={(event) => event.target.value && saveManualStatus(row, event.target.value)}>
+                          {!closed && row.programacion_item_id != null && !adjustmentMode && !viewingAdjusted && <select value={row.estado_manual || ""} disabled={savingManual === row.programacion_item_id} onChange={(event) => event.target.value && saveManualStatus(row, event.target.value)}>
                             <option value="">Automático</option><option value="FINALIZADA">Finalizada</option><option value="PENDIENTE">Pendiente</option><option value="ANULADA">Anulada</option>
                           </select>}
                           {row.origen_estado === "MANUAL" && <small>Manual</small>}
@@ -911,7 +942,7 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
                     );
                   })}
                   {!visibleRows.length && (
-                    <tr><td colSpan={adjustmentMode ? 11 : 10} className="v2-empty">No hay actividades con estos filtros.</td></tr>
+                    <tr><td colSpan={adjustmentMode ? 11 : 10} className="v2-empty">{viewingAdjusted && !adjustment ? (reprogrammingError ? "No se pudo consultar la programación ajustada." : "Consultando programación ajustada…") : "No hay actividades con estos filtros."}</td></tr>
                   )}
                 </tbody>
               </table>
@@ -978,6 +1009,7 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
                       <td>
                         <b>{row.numero_ot || "—"}</b>
                         {row.nueva_ultima_carga && <small><Badge tone="warn">NUEVA</Badge></small>}
+                        {viewingAdjusted && !adjustmentMode && appliedIn.has(keyOT(row.numero_ot)) && <small><Badge tone="ok">Incorporada al ajuste</Badge></small>}
                       </td>
                       {adjustmentMode && outsideCell(row)}
                       <td><Badge>{row.area_codigo || "—"}</Badge><small>{row.area_nombre || ""}</small></td>
