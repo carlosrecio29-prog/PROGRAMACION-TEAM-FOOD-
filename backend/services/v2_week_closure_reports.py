@@ -159,7 +159,20 @@ def wrapped_movement_table(pdf,title,rows,color,tint):
             pdf.y-=height;offset+=n
     pdf.y-=15
 
-def render(report,events,version):
+def weekly_outside_total(programming):
+    """Same weekly indicator as Seguimiento and the original closure PDF."""
+    start=programming["semana_inicio"]
+    if (start.year,start.month)>=(2026,11):
+        from backend.services.v2_sheet_sync_service import weekly_finalized_outside_programming
+        audit=weekly_finalized_outside_programming(
+            year=start.year,month=start.month,specialty=programming["especialidad"],
+            week_start=start,week_end=programming["semana_fin"])
+        return int(audit["total"])
+    from backend.services.v2_week_tracking_service import get_week_tracking
+    tracking=get_week_tracking(programming["id"])
+    return len((tracking.get("unplanned") or {}).get("rows") or [])
+
+def render(report,events,version,*,outside_total=None):
     p=report["programming"];old,new,history=reconcile(report,events)
     a,b=metrics(old),metrics(new);sp=key(p["especialidad"])
     title="CIERRE SEMANAL - "+("RESUMEN EJECUTIVO" if version=="general" else "PROGRAMACIÓN AJUSTADA")
@@ -168,7 +181,10 @@ def render(report,events,version):
     conflicts=sum(c["resultado"]=="REVISAR" for c in history)
     reversed_count=sum(c["resultado"]=="REINCORPORADA" for c in history)
     pdf.badge("CIERRE CONFIRMADO / CONCILIACIÓN DE REPROGRAMACIÓN",MINT,GREEN)
-    pdf.cards([("Cumplimiento original",pct(a["ot"]),"OT del cierre oficial",AMBER,CREAM),("Cumplimiento ajustado",pct(b["ot"]),"OT de la conciliación",GREEN,MINT),("Variación",delta(a["ot"],b["ot"]),"Puntos porcentuales",BLUE,PALE),("Sustituciones aplicadas",str(applied),"Retiros e incorporaciones",GREEN,MINT)])
+    cards=[("Cumplimiento original",pct(a["ot"]),"OT del cierre oficial",AMBER,CREAM),("Cumplimiento ajustado",pct(b["ot"]),"OT de la conciliación",GREEN,MINT),("Variación",delta(a["ot"],b["ot"]),"Puntos porcentuales",BLUE,PALE),("Sustituciones aplicadas",str(applied),"Retiros e incorporaciones",GREEN,MINT)]
+    if version=="general":
+        cards.append(("OT fuera de programación","Sin dato" if outside_total is None else _fmt(outside_total),"Finalizadas; plan original",BLUE,PALE))
+    pdf.cards(cards,cols=len(cards))
     pdf.section("Comparativo de cumplimiento por OT y H-H")
     y=pdf.y-27
     bar(pdf,"OT ORIGINAL",a["ot"],AMBER,31,y,365,ot_base(a));bar(pdf,"OT AJUSTADA",b["ot"],GREEN,445,y,365,ot_base(b))
@@ -251,4 +267,5 @@ def export_closed_week_version(year,month,programming_id,version):
           FROM programacion.reprogramacion_semanal_evento_v2 WHERE programacion_id=:id ORDER BY registrado_en,id
         """),{"id":programming_id}).mappings()]
         events=enrich_events(conn,events,p["especialidad"])
-    return render(report,events,version)
+    outside_total=weekly_outside_total(p) if version=="general" else None
+    return render(report,events,version,outside_total=outside_total)

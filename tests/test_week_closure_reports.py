@@ -108,3 +108,25 @@ def test_general_summary_has_no_standalone_notes_page():
     assert _esc("OT INCORPORADAS A LA PROGRAMACIÓN") in pdf
     adjusted,_=render(report,events,"ajustada")
     assert b"Movimientos: " in adjusted
+
+def test_general_outside_indicator_is_independent_of_substitutions(monkeypatch):
+    from backend.services.v2_week_closure_reports import weekly_outside_total
+    from backend.services import v2_sheet_sync_service
+    from backend.services.v2_pdf_fallback import _esc
+    report,events=sample()
+    captured={}
+    def audit(**kwargs):
+        captured.update(kwargs)
+        return {"total":163,"rows":[{"numero_ot":"OT-NEVER-LIST"}],"recortado":True}
+    monkeypatch.setattr(v2_sheet_sync_service,"weekly_finalized_outside_programming",audit)
+    total=weekly_outside_total(report["programming"])
+    assert total==163 and captured["specialty"]=="MEC"
+    assert captured["week_start"]==date(2026,12,3)
+    assert captured["week_end"]==date(2026,12,9)
+    pdf,_=render(report,events,"general",outside_total=total)
+    assert _esc("OT FUERA DE PROGRAMACIÓN") in pdf
+    assert b"(163) Tj" in pdf and b"OT-NEVER-LIST" not in pdf
+    zero,_=render(report,events,"general",outside_total=0)
+    assert _esc("OT FUERA DE PROGRAMACIÓN") in zero
+    adjusted,_=render(report,events,"ajustada",outside_total=total)
+    assert _esc("OT FUERA DE PROGRAMACIÓN") not in adjusted
