@@ -53,6 +53,11 @@ def get_week_tracking(programming_id:int) -> dict[str,Any]:
                  AND gs.especialidad=ps.especialidad
                 WHERE pi.programacion_id=:id AND gs.es_operacion=true
             """), {"id":programming_id}).scalars())
+            # Only previously scheduled orders appear here, never initial monthly exclusions.
+            data["excluidas_por_operacion"] = [
+                {"programacion_item_id": row["programacion_item_id"], "numero_ot": row.get("numero_ot")}
+                for row in data.get("rows", []) if row["programacion_item_id"] in excluded
+            ]
             data["rows"] = [row for row in data.get("rows", []) if row["programacion_item_id"] not in excluded]
     data["manual_audit"]=audit
     return _apply(data,{int(r["programacion_item_id"]):r for r in rows})
