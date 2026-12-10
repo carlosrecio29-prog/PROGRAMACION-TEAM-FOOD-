@@ -2,6 +2,7 @@
 from collections import Counter, defaultdict
 from math import isfinite
 import re
+from textwrap import wrap
 from sqlalchemy import text
 from backend.database import get_engine
 from backend.services.v2_closure_service import get_week_closure
@@ -86,6 +87,78 @@ def hh_base(m):
     label=f"{_fmt(m['done_hh'],2)} de {_fmt(m['hh'],2)} H-H finalizadas / programadas"
     return label+" (parcial)" if m["missing"] else label
 
+def movement_tables(history, original):
+    # Keep the two lists independent. Common comments are referenced in
+    # each applicable row and printed in full once below both tables.
+    notes={}
+    removed=[]
+    included=[]
+    original_by_id={r.get("programacion_item_id"):r for r in original}
+    for c in history:
+        out={**original_by_id.get(c.get("item_retirado_id"),{}),**(c.get("retirada") or {})}
+        inc=c.get("incorporada") or {}
+        shared=clean(out.get("comentario_general") or inc.get("comentario_general"))
+        out_comment=clean(out.get("comentario_retiro"))
+        in_comment=clean(inc.get("comentario_incorporacion"))
+        if not shared and not out_comment and not in_comment:
+            shared=clean(c.get("motivo"))
+        reference=""
+        if shared:
+            if shared not in notes:notes[shared]=f"CG-{len(notes)+1:02d}"
+            reference="Ver "+notes[shared]
+        def comment(individual):
+            parts=[individual,reference]
+            if c.get("motivo_reincorporacion"):
+                parts.append("Reincorporación: "+clean(c["motivo_reincorporacion"]))
+            return " | ".join(v for v in parts if v) or "Sin comentario individual"
+        def description(row):
+            return clean(row.get("plan_trabajo") or row.get("plan_clave_software") or row.get("descripcion_grupo")) or "Sin descripción registrada"
+        def row_data(ot,row,hours,comment_text):
+            return [ot,description(row),clean(row.get("activo_codigo")) or "Sin dato",
+                    "Sin dato" if hours is None else _fmt(hours,2),comment_text,c["resultado"]]
+        removed.append(row_data(c["ot_retirada"],out,out.get("hh_programadas"),comment(out_comment)))
+        included.append(row_data(c["ot_incorporada"],inc,inc.get("hh_estimada"),comment(in_comment)))
+    return removed,included,[(label,note) for note,label in notes.items()]
+
+def wrapped_movement_table(pdf,title,rows,color,tint):
+    # Local to these two tables: the standard PDF table clips long text.
+    widths=[105,220,155,46,166,87]
+    headings=["OT","PLAN DE TRABAJO / ACTIVIDAD","EQUIPO","H-H","COMENTARIO","ESTADO DEL CAMBIO"]
+    def header():
+        pdf.ensure(67)
+        pdf.section(title)
+        pdf.rect(31,pdf.y-24,779,24,color)
+        x=31
+        for label,width in zip(headings,widths):
+            # Compact labels fit even the narrow status column.
+            pdf.text(x+5,pdf.y-15,label,7.1,(1,1,1),True)
+            x+=width
+        pdf.y-=24
+    header()
+    if not rows:
+        pdf.paragraph("No hay órdenes registradas.")
+        return
+    for i,row in enumerate(rows):
+        # Conservative character widths avoid truncating plans and comments.
+        lines=[wrap(clean(value),width=max(6,int((width-12)/4.9)),break_long_words=True,break_on_hyphens=False) or [""] for value,width in zip(row,widths)]
+        total=max(map(len,lines));offset=0
+        while offset<total:
+            available=int((pdf.y-55-10)/11)
+            if available<1 or (offset==0 and total<=30 and total>available):
+                pdf.new_page();header()
+                available=max(1,int((pdf.y-55-10)/11))
+            n=min(available,total-offset)
+            height=n*11+10
+            pdf.rect(31,pdf.y-height,779,height,tint if i%2==0 else (1,1,1))
+            x=31
+            for cell,width in zip(lines,widths):
+                for j,line in enumerate(cell[offset:offset+n]):
+                    pdf.text(x+5,pdf.y-12-j*11,line,8,NAVY)
+                x+=width
+            pdf.rule(31,pdf.y-height,810,pdf.y-height,LINE)
+            pdf.y-=height;offset+=n
+    pdf.y-=15
+
 def render(report,events,version):
     p=report["programming"];old,new,history=reconcile(report,events)
     a,b=metrics(old),metrics(new);sp=key(p["especialidad"])
@@ -116,33 +189,16 @@ def render(report,events,version):
     pdf.paragraph("La vista ajustada concilia el cierre oficial con las incorporaciones confirmadas al guardar la sustitución. No modifica el cierre ni el Backlog. Una sustitución en conflicto no incrementa el cumplimiento.")
     if version=="general":
         pdf.new_page()
-        pdf.section("Justificación de la reprogramación", "Solo OT modificadas: retiro, incorporación, comentarios y estado de la sustitución.")
-        if not history:pdf.paragraph("No hay sustituciones registradas.")
-        # Present shared comments once, with explicit affected pairs; each
-        # individual comment remains attached to its corresponding OT.
-        groups={}
-        for c in history:
-            o=c.get("retirada") or {};i=c.get("incorporada") or {}
-            general=clean(o.get("comentario_general") or i.get("comentario_general"))
-            groups.setdefault(general,[]).append(c)
-        for general,entries in groups.items():
-            pdf.ensure(55)
-            if general:pdf.paragraph("Comentario general: "+general,maxchars=115)
-            for c in entries:
-                o=c.get("retirada") or {};i=c.get("incorporada") or {}
-                pdf.ensure(58)
-                pdf.text(31,pdf.y,f"Retirada: {c['ot_retirada']}   /   Incorporada: {c['ot_incorporada']}   |   {c['resultado']}",10,NAVY,True)
-                pdf.y-=16
-                pdf.paragraph("H-H retirada: "+("Sin dato" if o.get("hh_programadas") is None else _fmt(o["hh_programadas"],2))+"   /   H-H incorporada: "+("Sin dato" if i.get("hh_estimada") is None else _fmt(i["hh_estimada"],2)),size=8)
-                individual=False
-                for label,value in (("Comentario retiro "+c["ot_retirada"],o.get("comentario_retiro")),("Comentario incorporación "+c["ot_incorporada"],i.get("comentario_incorporacion"))):
-                    if clean(value):
-                        pdf.paragraph(label+": "+clean(value),maxchars=115);individual=True
-                if not general and not individual:
-                    pdf.paragraph("Comentario: "+(clean(c.get("motivo")) or "Sin comentario"),maxchars=115)
-                if c.get("motivo_reincorporacion"):pdf.paragraph("Reincorporación: "+clean(c["motivo_reincorporacion"]),maxchars=115)
-                pdf.y-=5;pdf.rule(31,pdf.y,810,pdf.y,LINE);pdf.y-=13
-            pdf.y-=7
+        pdf.section("Justificación de la reprogramación", "Únicamente órdenes involucradas en los cambios registrados.")
+        removed,included,notes=movement_tables(history,old)
+        wrapped_movement_table(pdf,"OT retiradas de la programación",removed,AMBER,CREAM)
+        wrapped_movement_table(pdf,"OT incorporadas a la programación",included,GREEN,MINT)
+        if notes:
+            pdf.ensure(52)
+            pdf.section("Comentarios generales", "Las referencias CG de cada tabla identifican el comentario común correspondiente.")
+            for label,note in notes:
+                pdf.paragraph(label+": "+note,maxchars=110)
+                pdf.y-=5
     else:
         pdf.new_page()
         pdf.section("Cumplimiento por área")
