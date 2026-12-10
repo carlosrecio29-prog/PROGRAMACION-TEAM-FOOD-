@@ -399,16 +399,17 @@ export async function getV2Progress(year = 2026, month = 10) {
   return check(await fetch(`/api/v2/progress?${new URLSearchParams({year,month})}`));
 }
 
-export function getV2ProgressPdfUrl(year, month, programmingId = null) {
+export function getV2ProgressPdfUrl(year, month, programmingId = null, version = "") {
   const params = new URLSearchParams({ year, month });
   if (programmingId !== null && programmingId !== undefined) {
     params.set("programming_id", programmingId);
   }
+  if (version) params.set("version", version);
   return `/api/v2/progress/report.pdf?${params}`;
 }
 
-export async function downloadV2ProgressPdf(year, month, programmingId = null) {
-  const url = getV2ProgressPdfUrl(year, month, programmingId);
+export async function downloadV2ProgressPdf(year, month, programmingId = null, version = "") {
+  const url = getV2ProgressPdfUrl(year, month, programmingId, version);
   // Validar la respuesta antes de activar la descarga; así un 500 no queda
   // oculto ni se entrega como archivo PDF vacío.
   const res = await fetch(url, { cache: "no-store" });

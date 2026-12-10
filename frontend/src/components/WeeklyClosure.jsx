@@ -64,7 +64,7 @@ const UNPLANNED_ORIGIN_LABELS = {
   PROGRAMADA_OTRA_SEMANA: "PROGRAMADA OTRA SEMANA",
   EMERGENTE_NO_PLANIFICADA: "EMERGENTE / NO PLANIFICADA",
 };
-export default function WeeklyClosure({ year, month, onOpenBacklog }) {
+export default function WeeklyClosure({ year, month, onOpenBacklog, accessRole = "viewer" }) {
   const weeks = useMemo(() => monthWeeks(year, month), [year, month]);
   const [weekIndex, setWeekIndex] = useState(() => initialWeekIndex(weeks));
   const [specialty, setSpecialty] = useState("MEC");
@@ -291,12 +291,12 @@ export default function WeeklyClosure({ year, month, onOpenBacklog }) {
     }
   }
 
-  async function downloadClosureReport() {
+  async function downloadClosureReport(version = "") {
     const id = programming?.programming?.id;
     if (!id) return;
     try {
       setExporting(true); setError("");
-      await downloadV2ProgressPdf(year, month, id);
+      await downloadV2ProgressPdf(year, month, id, version);
     } catch (e) {
       setError(e.message || "No se pudo generar el informe de cierre.");
     } finally {
@@ -377,9 +377,13 @@ export default function WeeklyClosure({ year, month, onOpenBacklog }) {
                 <h3>Informe del cierre semanal</h3>
                 <p>Estado final de las OT, HH estimadas y cumplimiento de la programación #{programming.programming.id}.</p>
               </div>
-              <button type="button" className="v2-primary" disabled={exporting} onClick={downloadClosureReport}>
-                {exporting ? "Generando..." : "Descargar informe del cierre PDF"}
-              </button>
+              <div className="weekly-tracking-board-actions">
+                <button type="button" disabled={exporting} onClick={()=>downloadClosureReport()}>{exporting ? "Generando..." : "PDF cierre original"}</button>
+                {accessRole==="admin" && <>
+                  <button type="button" disabled={exporting} onClick={()=>downloadClosureReport("ajustada")}>PDF cierre ajustado</button>
+                  <button type="button" className="v2-primary tf-export-general" disabled={exporting} onClick={()=>downloadClosureReport("general")}>PDF informe general</button>
+                </>}
+              </div>
               <a href={getV2ProgressPdfUrl(year,month,programming.programming.id)}
                 target="_blank" rel="noopener noreferrer" style={{textDecoration:"underline"}}>
                 Abrir PDF directamente

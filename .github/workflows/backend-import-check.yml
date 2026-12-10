@@ -57,6 +57,8 @@ jobs:
         run: pytest -q tests/test_week_reprogramming.py tests/test_tracking_operation_display.py
       - name: Verificar exportaciones de versiones y resumen visual
         run: pytest -q tests/test_week_version_export.py
+      - name: Verificar PDF de cierre ajustado y general
+        run: pytest -q tests/test_week_closure_reports.py
       - name: Verificar Excel de semana 1 de diciembre
         run: pytest -q tests/test_weekly_excel_december.py
       - name: Diagnosticar exportación real de diciembre en Vercel
