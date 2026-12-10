@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
-async function request(id, payload) {
-  const response = await fetch("/api/v2/programming/" + id + "/reprogramming", {
+export async function request(id, payload, restore = false) {
+  const response = await fetch("/api/v2/programming/" + id + "/reprogramming" + (restore ? "/restore" : ""), {
     cache: "no-store", credentials: "same-origin",
     ...(payload ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) } : {})
   });
@@ -13,7 +13,7 @@ async function request(id, payload) {
 const name = r => [r.numero_ot, r.area_codigo, r.activo_codigo, r.plan_trabajo].filter(Boolean).join(" · ");
 const hh = value => value == null ? "Sin dato" : Number(value).toLocaleString("es-CO", {maximumFractionDigits:2});
 
-export default function WeeklyReprogramming({ programmingId, closed, refreshKey }) {
+export default function WeeklyReprogramming({ programmingId, closed, refreshKey, onChanged }) {
   const [data, setData] = useState(null);
   const [outgoing, setOutgoing] = useState("");
   const [incoming, setIncoming] = useState("");
@@ -37,7 +37,19 @@ export default function WeeklyReprogramming({ programmingId, closed, refreshKey 
     try {
       setData(await request(programmingId, {item_id:Number(outgoing), numero_ot:incoming, motivo:reason.trim()}));
       setOutgoing(""); setIncoming(""); setReason(""); setConfirmed(false);
-      setNotice("Sustitución registrada. La programación original se conserva.");
+      setNotice("Sustitución registrada. La OT regresó a su cuadro de origen en la vista ajustada.");
+      onChanged?.();
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  }
+  async function restore(changeId) {
+    const motivo = window.prompt("Motivo para reincorporar la OT original a la semana:");
+    if (!motivo?.trim()) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      setData(await request(programmingId, {cambio_id:changeId, motivo:motivo.trim()}, true));
+      setNotice("OT reincorporada. La sustituta sigue registrada como ejecutada fuera de programación.");
+      onChanged?.();
     } catch (e) { setError(e.message); }
     finally { setBusy(false); }
   }
@@ -76,6 +88,16 @@ export default function WeeklyReprogramming({ programmingId, closed, refreshKey 
         <button type="submit" disabled={busy || !outgoing || !incoming || !reason.trim() || !confirmed}>{busy ? "Guardando…" : "Guardar sustitución"}</button>
       </form>}
       {closed && <p>Semana cerrada: historial de solo lectura.</p>}
+      {!closed && <section>
+        <h4>OT retiradas disponibles en su cuadro de origen</h4>
+        <p>Solo se incorporan al backlog oficial si permanecen pendientes al cierre. Reincorporar devuelve la OT original a la vista ajustada y conserva la ejecución externa en su indicador.</p>
+        {[["operating","Equipo operando"],["stopped","Equipo detenido"],["backlog","Backlog"]].map(([group,label]) => <div key={group}>
+          <h4>{label} · {data.retornadas?.[group]?.length || 0} OT</h4>
+          <div className="v2-table-wrap"><table><thead><tr><th>OT / equipo / plan</th><th>H-H</th><th>Motivo</th><th>Acción</th></tr></thead>
+          <tbody>{(data.retornadas?.[group] || []).map(row => <tr key={row.cambio_id}><td>{name(row)}</td><td>{hh(row.hh_programadas)}</td><td>{row.motivo_retiro}</td><td><button type="button" disabled={busy} onClick={()=>restore(row.cambio_id)}>Reincorporar OT</button></td></tr>)}
+          {!data.retornadas?.[group]?.length && <tr><td colSpan={4}>Sin OT retiradas.</td></tr>}</tbody></table></div>
+        </div>)}
+      </section>}
       <div className="weekly-tracking-filters">
         <button type="button" onClick={() => setOriginal(false)} disabled={!original}>Ver ajustada</button>
         <button type="button" onClick={() => setOriginal(true)} disabled={original}>Ver original</button>
@@ -94,7 +116,7 @@ export default function WeeklyReprogramming({ programmingId, closed, refreshKey 
         <thead><tr><th>Fecha</th><th>OT retirada</th><th>OT incorporada</th><th>Motivo</th><th>Registro</th></tr></thead>
         <tbody>{data.cambios.map(c => <tr key={c.id}><td>{new Date(c.registrado_en).toLocaleString("es-CO")}</td>
           <td>{c.ot_retirada} · {hh(c.retirada.hh_programadas)} H-H</td><td>{c.ot_incorporada} · {hh(c.incorporada.hh_estimada)} H-H</td>
-          <td>{c.motivo}</td><td>{data.conflictos.includes(c.id) ? "Revisar conflicto" : "Aplicada"} · {c.actor}</td></tr>)}</tbody>
+          <td>{c.motivo}</td><td>{c.reversion_de != null ? "Reincorporación" : data.revertidos?.includes(c.id) ? "Revertida" : data.conflictos.includes(c.id) ? "Revisar conflicto" : "Aplicada"} · {c.actor}{!closed && data.activos?.includes(c.id) && data.conflictos.includes(c.id) && <button type="button" disabled={busy} onClick={()=>restore(c.id)}>Resolver mediante reincorporación</button>}</td></tr>)}</tbody>
       </table></div>
       {!data.cambios.length && <p>Aún no hay sustituciones registradas.</p>}
     </>}

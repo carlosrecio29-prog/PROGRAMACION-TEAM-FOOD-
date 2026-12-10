@@ -1888,7 +1888,7 @@ export default function App() {
         )}{" "}
         {view === "advanceStops" && <AdvanceStops year={year} month={month} />}
         {view === "programming" && (
-          <WeeklyProgramming year={year} month={month} dashboard={dashboard} />
+          <WeeklyProgramming year={year} month={month} dashboard={dashboard} accessRole={accessRole} />
         )}{" "}
         {view === "tracking" && (
           <WeeklyTracking

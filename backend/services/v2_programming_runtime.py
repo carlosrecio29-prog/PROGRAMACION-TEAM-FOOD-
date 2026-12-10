@@ -536,10 +536,23 @@ def save_week_programming(*, date_from: date, date_to: date, specialty: str, ord
         current = conn.execute(text("""
             SELECT id,estado FROM programacion.programacion_semanal_v2
             WHERE semana_inicio=:date_from AND semana_fin=:date_to AND especialidad=:specialty
+            FOR UPDATE
         """), {"date_from": date_from, "date_to": date_to, "specialty": specialty}).mappings().first()
         current_id = int(current["id"]) if current else None
         if current and current["estado"] == "CERRADA":
             raise V2ProgrammingError("Esta semana ya fue cerrada. Las OT pendientes deben programarse desde BACKLOG en una semana nueva.")
+
+        if current_id and conn.execute(text("""
+            WITH events AS (
+                SELECT -id AS id,NULL::bigint AS reversion_de
+                FROM programacion.reprogramacion_semanal_auditoria_v2 WHERE programacion_id=:id
+                UNION ALL
+                SELECT id,reversion_de FROM programacion.reprogramacion_semanal_evento_v2 WHERE programacion_id=:id
+            )
+            SELECT EXISTS (SELECT 1 FROM events e WHERE e.reversion_de IS NULL
+              AND NOT EXISTS (SELECT 1 FROM events r WHERE r.reversion_de=e.id))
+        """), {"id": current_id}).scalar():
+            raise V2ProgrammingError("Hay sustituciones activas. Reincorpora las OT desde Reprogramar semana antes de modificar el plan original.")
 
         # Mandatory revalidation at the moment of saving. The old plan's
         # es_operacion may be false even when the current Google source

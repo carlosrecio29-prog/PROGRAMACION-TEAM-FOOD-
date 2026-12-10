@@ -24,3 +24,21 @@ def test_unknown_and_manual_discrepancy_are_not_eligible():
     rows = [{"programacion_item_id": 1, "numero_ot": "OT-1", "finalizado": None},
             {"programacion_item_id": 2, "numero_ot": "OT-2", "finalizado": False, "estado_automatico": "FINALIZADA"}]
     assert not build_view({"rows": rows, "programming": {}}, [], [])["retiros"]
+
+def test_return_to_origin_and_restore():
+    rows = [{"programacion_item_id": i, "numero_ot": f"OT-{i}", "finalizado": False,
+             "requiere_parada": i == 2, "origen_backlog": i == 3} for i in range(1,4)]
+    outside = [{"numero_ot": f"EXT-{i}"} for i in range(1,4)]
+    changes = [{"id": i, "item_retirado_id": i, "ot_retirada": f"OT-{i}",
+                "ot_incorporada": f"EXT-{i}", "incorporada": outside[i-1]} for i in range(1,4)]
+    tracking = {"rows": rows, "programming": {"estado": "GUARDADA"}}
+    view = build_view(tracking, outside, changes)
+    assert [view["retornadas"][k][0]["numero_ot"] for k in ("operating","stopped","backlog")] == ["OT-1","OT-2","OT-3"]
+    restored = build_view(tracking, outside, changes + [{**changes[0], "id": 4, "reversion_de": 1}])
+    assert not restored["retornadas"]["operating"]
+    assert restored["ajustada"][0]["numero_ot"] == "OT-1"
+    assert restored["incorporaciones"][0]["numero_ot"] == "EXT-1"
+    assert restored["revertidos"] == [1]
+    assert len(restored["cambios"]) == 4
+    closed = build_view({**tracking,"programming":{"estado":"CERRADA"}}, outside, changes)
+    assert not any(closed["retornadas"].values())
