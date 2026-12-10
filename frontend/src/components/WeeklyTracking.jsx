@@ -344,7 +344,11 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
   const eligibleIn = new Set((adjustment?.incorporaciones || []).map(r => String(r.numero_ot).trim().toUpperCase()));
   const appliedIn = new Set((adjustment?.ajustada || []).filter(r => r.ajuste === "INCORPORADA FUERA DE PROGRAMACIÓN").map(r => String(r.numero_ot).trim().toUpperCase()));
   const keyOT = value => String(value || "").trim().toUpperCase();
-  const tableRows = adjustmentMode && adjustment && !showOriginalPlan ? adjustment.ajustada : liveRows;
+  const operationChanges = closed ? [] : (tracking?.excluidas_por_operacion || []);
+  const excludedOperationOTs = new Set(operationChanges.map(row => keyOT(row.numero_ot)));
+  const tableRows = adjustmentMode && adjustment && !showOriginalPlan
+    ? adjustment.ajustada.filter(row => !excludedOperationOTs.has(keyOT(row.numero_ot)))
+    : liveRows;
   useEffect(() => {
     let active = true;
     setReprogrammingData(null); setReprogrammingError("");
@@ -598,6 +602,11 @@ export default function WeeklyTracking({ year, month, weekIndex = 0, accessRole 
 
           {error && <div className="v2-error">{error}</div>}
           {message && <div className="v2-success">{message}</div>}
+          {operationChanges.length > 0 && (
+            <div className="v2-success" role="status">
+              {operationChanges.length} OT retiradas de la programación activa por cambio del plan de trabajo a OPERACIÓN: {operationChanges.map(row => row.numero_ot).join(" · ")}.
+            </div>
+          )}
 
           <section className="weekly-tracking-overview">
             <article className="weekly-tracking-selected-progress">
