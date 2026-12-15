@@ -383,6 +383,9 @@ def record_agent_heartbeat(year: int, month: int, stats: dict[str, Any]) -> dict
     return {"ok": True, "agente_conectado": True, "periodo": str(period)}
 
 
+from backend.services.v2_backlog_reconciliation import reconcile_available_backlog
+
+
 def eligible_historical_backlog_targets() -> dict[str, Any]:
     """Read-only historical OT candidates for any saved open operational week.
 
@@ -412,6 +415,18 @@ def eligible_historical_backlog_targets() -> dict[str, Any]:
               WHERE cm.periodo=date_trunc('month',ps.semana_inicio)::date
                 AND cm.estado <> 'ABIERTO'
             )
+          UNION
+          SELECT DISTINCT upper(btrim(o.numero_ot)) AS numero_ot,
+                 o.especialidad,a.codigo AS activo_codigo,
+                 COALESCE(o.plan_clave_software,'') AS plan_trabajo
+          FROM programacion.backlog_v2 b
+          JOIN programacion.orden_mantenimiento o ON o.id=b.orden_mantenimiento_id
+          JOIN programacion.activo a ON a.id=o.activo_id
+          JOIN programacion.plan_trabajo p ON p.id=o.plan_trabajo_id
+          WHERE b.estado_seguimiento='PENDIENTE_DISPONIBLE'
+            AND o.periodo<date_trunc('month',CAST(:today AS date))::date
+            AND NOT COALESCE(p.es_operacion,false)
+            AND o.numero_ot IS NOT NULL
           ORDER BY numero_ot
           LIMIT 2001
         """), {"today":today}).mappings()]
@@ -992,16 +1007,7 @@ def sync_month(*, year: int, month: int, trigger: str,
                                 """), {"id": order["id"], "from": prior_end, "to": prior_end, "spec": order["especialidad"]})
                                 counts["backlog_conciliado"] += 1
                                 _write_change(conn,run_id,period,item,"BACKLOG_AGREGADO",order["id"])
-                            if item["estado"] == "FINALIZADA" and order["backlog_id"] and order["estado_seguimiento"] in ("PENDIENTE_DISPONIBLE","PENDIENTE_PROGRAMADA"):
-                                conn.execute(text("""
-                                  UPDATE programacion.backlog_v2
-                                  SET estado_seguimiento='FINALIZADA',actualizado_en=now(),
-                                      finalizado_en=coalesce(finalizado_en,now()),
-                                      finalizado_por='GOOGLE_SHEETS_ESTADO_PROVISIONAL'
-                                  WHERE id=:id AND estado_seguimiento IN ('PENDIENTE_DISPONIBLE','PENDIENTE_PROGRAMADA')
-                                """), {"id": order["backlog_id"]})
-                                counts["backlog_conciliado"] += 1
-                                _write_change(conn,run_id,period,item,"BACKLOG_FINALIZADO_ORIGEN",order["id"])
+                            # Available backlog is reconciled below using exact cross-period evidence.
                         elif order["has_closed"]:
                             if _status(order["estado"]) != item["estado"]:
                                 counts["conflictos"] += 1
@@ -1113,6 +1119,13 @@ def sync_month(*, year: int, month: int, trigger: str,
                   ON CONFLICT(periodo,plan_clave_software,especialidad)
                   DO UPDATE SET cantidad=EXCLUDED.cantidad,actualizado_en=now()
                 """), {"period": period, "payload": json.dumps(group,ensure_ascii=False)})
+            # Only current-period sync reconciles the live available queue.
+            if period == today.replace(day=1):
+                counts["backlog_conciliado"] += reconcile_available_backlog(
+                    conn,run_id,period,historical,
+                    blocked={m.group(0) for warning in warnings
+                             if (m:=re.search(r"OT-[0-9]+-[0-9]{2,4}",warning))}
+                )
             weekly_count = _week_snapshots(conn,period,today,states,trigger,historical)
             counts["seguimientos"] = weekly_count
             counts["historicos_recibidos"] = len(historical)

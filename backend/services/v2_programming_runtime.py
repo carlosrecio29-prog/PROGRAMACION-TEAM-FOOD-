@@ -467,7 +467,11 @@ def get_week_programming(*, date_from: date, date_to: date, specialty: str) -> d
             LEFT JOIN programacion.programacion_item_v2 current_item
               ON current_item.orden_mantenimiento_id=o.id
              AND current_item.programacion_id=CAST(:programming_id AS bigint)
-            WHERE NOT EXISTS (
+            WHERE NOT (
+              CAST(:is_closed AS boolean)=false AND current_item.id IS NULL
+              AND COALESCE(b.estado_seguimiento='FINALIZADA' AND b.finalizado_por='GOOGLE_SHEETS_CONCILIACION_BACKLOG',false)
+            )
+            AND NOT EXISTS (
               SELECT 1
               FROM resolved_before_week r
               WHERE r.orden_mantenimiento_id=o.id

@@ -1,0 +1,2 @@
+# Conciliación de backlog disponible
+Verificar identidad OT/especialidad/activo/plan y última observación por fecha de cambio; incluir evidencia histórica del agente para backlog disponible además de semanas abiertas. No actualizar órdenes programadas, maestro ni cierres históricos. Registrar finalización de backlog y auditoría, sin atribuir fecha de ejecución. Excluir conciliadas de la oferta de semanas abiertas sin ocultar selección guardada. Los cierres y sus indicadores no se recalculan.
