@@ -83,6 +83,8 @@ class FakeConnection:
             return Result()
         if "INSERT INTO programacion.google_sheet_ot_estado_v2(" in sql:
             return Result()
+        if "SELECT count(*) FROM audit" in sql and "UPDATE programacion.backlog_v2" in sql:
+            return Result([0])
         if "INSERT INTO programacion.google_sheet_sync_cambio_v2(" in sql:
             return Result()
         if "INSERT INTO programacion.operacion_exclusion_periodo_v2(" in sql:
