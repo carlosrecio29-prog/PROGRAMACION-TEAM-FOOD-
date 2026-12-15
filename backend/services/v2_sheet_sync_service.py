@@ -790,6 +790,10 @@ def sync_month(*, year: int, month: int, trigger: str,
                     f"Fuente incompleta: {matched} de {len(prior)} OT previas identificadas. "
                     "Revisa PLAN DE TRABAJO en Google Sheets; no se aplicaron cambios."
                 )
+        # Parser conflicts block reconciliation. Later warnings about protected
+        # historical closures must not prevent updating the available backlog.
+        blocked_backlog_ots = {m.group(0) for warning in warnings
+                               if (m:=re.search(r"OT-[0-9]+-[0-9]{2,4}",warning))}
         historical = _validate_historical_source(historical_states or [], period)
         if not states:
             raise SheetSyncError(
@@ -1123,8 +1127,7 @@ def sync_month(*, year: int, month: int, trigger: str,
             if period == today.replace(day=1):
                 counts["backlog_conciliado"] += reconcile_available_backlog(
                     conn,run_id,period,historical,
-                    blocked={m.group(0) for warning in warnings
-                             if (m:=re.search(r"OT-[0-9]+-[0-9]{2,4}",warning))}
+                    blocked=blocked_backlog_ots
                 )
             weekly_count = _week_snapshots(conn,period,today,states,trigger,historical)
             counts["seguimientos"] = weekly_count
